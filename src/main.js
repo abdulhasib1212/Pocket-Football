@@ -33,8 +33,10 @@ window.addEventListener('DOMContentLoaded', () => {
   };
 
   const pauseForSdk = () => {
-    sdkMutedBeforeAd = audio.isMuted;
-    audio.setMuted(true);
+    if (!audio.isSdkPaused) {
+      sdkMutedBeforeAd = audio.isMuted;
+      audio.setSdkPaused(true);
+    }
     syncMuteButtonsUI();
     if (appState === 'PLAYING' && activeEngine && !activeEngine.isPaused && !activeEngine.isFullTime && !activeEngine.isHalfTime) {
       sdkPausedMatch = true;
@@ -46,6 +48,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
   const resumeFromSdk = () => {
     audio.setMuted(sdkMutedBeforeAd);
+    audio.setSdkPaused(false);
     syncMuteButtonsUI();
     if (sdkPausedMatch) {
       sdkPausedMatch = false;
@@ -62,12 +65,18 @@ window.addEventListener('DOMContentLoaded', () => {
     onPause: pauseForSdk,
     onResume: resumeFromSdk,
     onSoundOff: () => {
-      sdkMutedBeforeAd = audio.isMuted;
+      if (!audio.isSdkPaused && !gamePix.isShowingAd) {
+        sdkMutedBeforeAd = true;
+      }
       audio.setMuted(true);
       syncMuteButtonsUI();
     },
     onSoundOn: () => {
+      sdkMutedBeforeAd = false;
       audio.setMuted(false);
+      if (!gamePix.isShowingAd) {
+        audio.setSdkPaused(false);
+      }
       syncMuteButtonsUI();
     }
   });
@@ -274,20 +283,29 @@ window.addEventListener('DOMContentLoaded', () => {
   const hasMatchMedia = (query) =>
     Boolean(window.matchMedia && window.matchMedia(query).matches);
 
-  // Detect genuine phones/tablets vs touchscreen laptops (Windows/ChromeOS/Linux laptops can report
-  // pointer:coarse or any-hover:false in fullscreen/hybrid drivers even when played with keyboard & mouse).
+  const hasTouchSupport = () =>
+    (navigator.maxTouchPoints || 0) > 0 ||
+    'ontouchstart' in window ||
+    hasMatchMedia('(pointer: coarse)') ||
+    hasMatchMedia('(any-pointer: coarse)');
+
+  // Detect phones, tablets, and touch-enabled mobile emulators cleanly.
   const isMobileOrTabletDevice = () => {
     const ua = navigator.userAgent || '';
     const uaDataMobile = Boolean(navigator.userAgentData && navigator.userAgentData.mobile);
     const mobileUa = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile|Tablet/i.test(ua);
     const iPadOs = /Macintosh/i.test(ua) && (navigator.maxTouchPoints || 0) > 1;
-    const isPhoneSized = Math.min(window.innerWidth, window.innerHeight) <= 600 && hasMatchMedia('(pointer: coarse)');
-    return uaDataMobile || mobileUa || iPadOs || isPhoneSized;
+    const touchViewport = hasTouchSupport() && (
+      Math.min(window.innerWidth, window.innerHeight) <= 900 ||
+      !hasMatchMedia('(hover: hover) and (pointer: fine)')
+    );
+    return uaDataMobile || mobileUa || iPadOs || touchViewport;
   };
 
   let hasDetectedTouch = isMobileOrTabletDevice();
   let lastDesktopInputTime = 0;
   let lastTouchInputTime = 0;
+  let menuMusicTimer = null;
 
   let resetTouchJoystickVisual = () => {};
 
@@ -319,27 +337,36 @@ window.addEventListener('DOMContentLoaded', () => {
     }
   };
 
-  window.addEventListener('touchstart', () => {
-    if (appState !== 'PLAYING') return;
-    // Ignore stray/synthetic touch right after keyboard or mouse activity on desktop/laptops
-    if (!isMobileOrTabletDevice() && performance.now() - lastDesktopInputTime < 1500) return;
+  const activateTouchControlsFromInput = () => {
     lastTouchInputTime = performance.now();
     if (!hasDetectedTouch) {
       hasDetectedTouch = true;
+    }
+    if (appState === 'PLAYING') {
       updateTouchControlsVisibility();
     }
+  };
+
+  window.addEventListener('touchstart', () => {
+    activateTouchControlsFromInput();
   }, { passive: true });
 
-  window.addEventListener('keydown', () => {
+  window.addEventListener('keydown', (e) => {
+    const gameplayKey = /^(KeyW|KeyA|KeyS|KeyD|ArrowUp|ArrowDown|ArrowLeft|ArrowRight|Space|KeyX|KeyQ|KeyJ|KeyK|KeyL)$/.test(e.code || '');
+    if (!gameplayKey) return;
     lastDesktopInputTime = performance.now();
-    if (hasDetectedTouch && (!isMobileOrTabletDevice() || appState === 'PLAYING')) {
+    if (hasDetectedTouch && !isMobileOrTabletDevice() && appState === 'PLAYING') {
       hasDetectedTouch = false;
       updateTouchControlsVisibility();
     }
   });
 
   window.addEventListener('pointerdown', (e) => {
-    if (e.pointerType === 'mouse' && !isMobileOrTabletDevice()) {
+    if (e.pointerType === 'touch') {
+      activateTouchControlsFromInput();
+      return;
+    }
+    if (e.pointerType === 'mouse' && !isMobileOrTabletDevice() && !hasTouchSupport()) {
       lastDesktopInputTime = performance.now();
       if (hasDetectedTouch) {
         hasDetectedTouch = false;
@@ -350,17 +377,31 @@ window.addEventListener('DOMContentLoaded', () => {
 
   // Transition back to Main Menu
   const returnToMainMenu = () => {
-    if (appState === 'PLAYING') {
-      gamePix.gameStop();
-    }
+    const wasPlaying = appState === 'PLAYING';
     appState = 'MENU';
     isLocalMultiplayerMatch = false;
+    if (menuMusicTimer) {
+      clearTimeout(menuMusicTimer);
+      menuMusicTimer = null;
+    }
     audio.stopCrowdAmbience();
     audio.setMusicDucked(false);
-    audio.setMusicTrack('menu');
     if (activeEngine) {
       activeEngine.setPaused(false);
       activeEngine.stop();
+    }
+    if (wasPlaying) {
+      audio.setMusicTrack(null);
+      gamePix.gameStop();
+      // Give GamePix portal/SDK time to emit PAUSE before starting/queuing menu theme
+      menuMusicTimer = setTimeout(() => {
+        menuMusicTimer = null;
+        if (appState === 'MENU') {
+          audio.setMusicTrack('menu');
+        }
+      }, 280);
+    } else {
+      audio.setMusicTrack('menu');
     }
     if (inGameHeader) {
       inGameHeader.classList.add('hidden');
@@ -1427,12 +1468,15 @@ window.addEventListener('DOMContentLoaded', () => {
       const rect = touchJoystickZone.getBoundingClientRect();
       const localX = e.clientX - rect.left;
       const localY = e.clientY - rect.top;
-      const pad = 42;
+      const pad = Math.min(42, rect.width / 2, rect.height / 2);
       anchorX = Math.max(pad, Math.min(rect.width - pad, localX));
       anchorY = Math.max(pad, Math.min(rect.height - pad, localY));
 
+      const restCenterX = touchJoystickBase.offsetLeft + touchJoystickBase.offsetWidth / 2;
+      const restCenterY = touchJoystickBase.offsetTop + touchJoystickBase.offsetHeight / 2;
+
       touchJoystickBase.classList.add('active');
-      touchJoystickBase.style.transform = `translate(${anchorX - rect.width / 2}px, ${anchorY - rect.height / 2}px)`;
+      touchJoystickBase.style.transform = `translate(${anchorX - restCenterX}px, ${anchorY - restCenterY}px)`;
       updateJoystickFromPoint(e.clientX, e.clientY);
     });
 
@@ -1665,6 +1709,37 @@ window.addEventListener('DOMContentLoaded', () => {
     } else if (!allOverlays.some((o) => o && o.classList.contains('active'))) {
       e.preventDefault();
       openPauseMenu();
+    }
+  });
+
+  // Pause audio and match when browser tab/WebView goes to background
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      audio.stopMusicScheduler();
+      if (audio.ctx && audio.ctx.state === 'running') {
+        audio.ctx.suspend().catch(() => {});
+      }
+      if (
+        appState === 'PLAYING' &&
+        activeEngine &&
+        !activeEngine.isPaused &&
+        !activeEngine.isFullTime &&
+        !activeEngine.isHalfTime &&
+        !gamePix.isShowingAd &&
+        !audio.isSdkPaused
+      ) {
+        openPauseMenu();
+      }
+    } else if (!audio.isSdkPaused && !audio.isMuted && audio.ctx && audio.ctx.state === 'suspended') {
+      audio.ctx.resume().then(() => {
+        if (audio.isSdkPaused || audio.isMuted || document.hidden) return;
+        if (audio.currentTrack && audio.musicVolume > 0.005) {
+          audio.ensureMusicSchedulerRunning();
+        }
+        if (audio.isCrowdActive && !audio.isCrowdPaused && audio.musicVolume > 0.005) {
+          audio.ensureCrowdNodesStarted();
+        }
+      }).catch(() => {});
     }
   });
 

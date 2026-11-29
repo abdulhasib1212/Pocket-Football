@@ -346,8 +346,27 @@
   z-index: 50;
   padding: max(0.85rem, env(safe-area-inset-top, 0px)) max(1rem, env(safe-area-inset-right, 0px)) max(0.85rem, env(safe-area-inset-bottom, 0px)) max(1rem, env(safe-area-inset-left, 0px));
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
   opacity: 0;
   transition: opacity 0.2s ease;
+}
+
+/* Beat GamePix SDK's injected `* { touch-action: none }` inside all menu/modal overlays */
+.screen-overlay,
+.screen-overlay * {
+  touch-action: pan-y;
+}
+
+.screen-overlay button,
+.screen-overlay .team-select-card,
+.screen-overlay .pill-btn {
+  touch-action: manipulation;
+}
+
+.screen-overlay .arcade-slider {
+  touch-action: pan-x;
 }
 
 .screen-overlay.active {
@@ -368,6 +387,8 @@
   max-width: 430px;
   max-height: 100%;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
   margin: auto;
   padding: 1.75rem 1.85rem;
   text-align: center;
@@ -515,6 +536,8 @@
   max-height: calc(100dvh - 1.5rem);
   margin: auto;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
   position: relative;
   animation: scaleIn 0.22s cubic-bezier(0.16, 1, 0.3, 1);
 }
@@ -602,6 +625,8 @@
   gap: 0.45rem;
   max-height: 300px;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
   padding-right: 0.3rem;
 }
 
@@ -760,6 +785,8 @@
   max-width: 660px;
   max-height: calc(100dvh - 1.5rem);
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
   margin: auto;
   padding: 1.75rem;
   text-align: center;
@@ -1613,11 +1640,12 @@
 .touch-joystick-zone {
   pointer-events: auto;
   position: relative;
-  width: 185px;
-  height: 185px;
+  width: min(44vw, 230px);
+  height: min(55vh, 230px);
   display: flex;
-  align-items: center;
-  justify-content: center;
+  align-items: flex-end;
+  justify-content: flex-start;
+  padding: 0 0 0.35rem 0.25rem;
   touch-action: none;
 }
 
@@ -1816,8 +1844,8 @@ body.touch-hud-active .arcade-footer {
     display: none;
   }
   .touch-joystick-zone {
-    width: 156px;
-    height: 156px;
+    width: min(45vw, 210px);
+    height: min(52vh, 210px);
   }
   .touch-joystick-base {
     width: 98px;
@@ -2060,8 +2088,8 @@ body.touch-hud-active .arcade-footer {
     padding: 0.45rem max(0.85rem, env(safe-area-inset-right, 0px)) max(0.5rem, env(safe-area-inset-bottom, 0px)) max(0.85rem, env(safe-area-inset-left, 0px));
   }
   .touch-joystick-zone {
-    width: 142px;
-    height: 142px;
+    width: min(38vw, 190px);
+    height: min(58vh, 180px);
   }
   .touch-joystick-base {
     width: 90px;
@@ -2093,9 +2121,49 @@ body.touch-hud-active .arcade-footer {
 }
 
 @media (max-width: 560px) {
+  .modal-card {
+    padding: 1.05rem 0.95rem;
+  }
   .setup-grid {
     grid-template-columns: 1fr;
-    gap: 1rem;
+    gap: 0.85rem;
+  }
+  .team-carousel {
+    max-height: none;
+    overflow-y: visible;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.4rem;
+    padding-right: 0;
+  }
+  .team-select-card {
+    padding: 0.48rem 0.52rem;
+    gap: 0.42rem;
+  }
+  .club-logo-card {
+    width: 26px;
+    height: 26px;
+  }
+  .teams-grid-picker {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.45rem;
+  }
+  .setting-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.55rem;
+  }
+  .slider-control {
+    width: 100%;
+  }
+  .control-card {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.45rem;
+  }
+  .control-keys {
+    min-width: 0;
+    white-space: normal;
   }
   .pre-match-teams-wrapper {
     grid-template-columns: 1fr;
@@ -2109,6 +2177,9 @@ body.touch-hud-active .arcade-footer {
   }
   .settings-footer {
     justify-content: center;
+  }
+  .modal-actions-footer {
+    justify-content: space-between;
   }
 }
 

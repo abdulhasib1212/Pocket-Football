@@ -1,7 +1,7 @@
 /**
  * GamePix HTML5 SDK v3 Integration Bridge
- * Handles lifecycle, ads (interstitial / reward), pause/resume, audio events,
- * score/level reporting, and celebratory moments with safe standalone fallbacks.
+ * Handles lifecycle, ads (interstitial / reward), GamePix.on.pause/resume/soundOn/soundOff,
+ * score/level reporting, and celebratory moments.
  */
 export class GamePixBridge {
   constructor() {
@@ -18,11 +18,54 @@ export class GamePixBridge {
 
   /**
    * Initialize GamePix SDK and signal game loaded.
-   * Registers platform PAUSE / RESUME / SOUND_ON / SOUND_OFF handlers.
+   * Registers GamePix.on.* handlers (primary in v3) plus events.on fallbacks.
    */
   init({ onPause, onResume, onSoundOff, onSoundOn } = {}) {
     const gpx = this.sdk;
     if (!gpx) return Promise.resolve(false);
+
+    const handlePause = () => {
+      if (typeof onPause === 'function') onPause();
+    };
+    const handleResume = () => {
+      if (typeof onResume === 'function') onResume();
+    };
+    const handleSoundOff = () => {
+      if (typeof onSoundOff === 'function') onSoundOff();
+    };
+    const handleSoundOn = () => {
+      if (typeof onSoundOn === 'function') onSoundOn();
+    };
+
+    // Primary GamePix v3 hooks invoked by interstitialAd(), rewardAd(), gameStop(), and portal controls
+    try {
+      if (gpx.on && typeof gpx.on === 'object') {
+        gpx.on.pause = handlePause;
+        gpx.on.resume = handleResume;
+        gpx.on.soundOff = handleSoundOff;
+        gpx.on.soundOn = handleSoundOn;
+      }
+    } catch (err) {}
+
+    // Secondary event listener bindings
+    const CONST = gpx.CONST || gpx.Events || {};
+    const bindEvent = (eventName, handler) => {
+      if (!eventName || typeof handler !== 'function') return;
+      try {
+        if (gpx.events && typeof gpx.events.on === 'function') {
+          const unsub = gpx.events.on(eventName, handler);
+          if (typeof unsub === 'function') this._unsubscribers.push(unsub);
+        } else if (typeof gpx.addEventListener === 'function') {
+          const unsub = gpx.addEventListener(eventName, handler);
+          if (typeof unsub === 'function') this._unsubscribers.push(unsub);
+        }
+      } catch (err) {}
+    };
+
+    bindEvent(CONST.PAUSE || 'PAUSE', handlePause);
+    bindEvent(CONST.RESUME || 'RESUME', handleResume);
+    bindEvent(CONST.SOUND_OFF || 'SOUNDOFF', handleSoundOff);
+    bindEvent(CONST.SOUND_ON || 'SOUNDON', handleSoundOn);
 
     try {
       if (typeof gpx.loaded === 'function') {
@@ -40,33 +83,6 @@ export class GamePixBridge {
     } catch (err) {
       // Gracefully continue if SDK initialization fails offline
     }
-
-    const CONST = gpx.CONST || gpx.Events || {};
-    const bindEvent = (eventName, handler) => {
-      if (!eventName || typeof handler !== 'function') return;
-      try {
-        if (gpx.events && typeof gpx.events.on === 'function') {
-          const unsub = gpx.events.on(eventName, handler);
-          if (typeof unsub === 'function') this._unsubscribers.push(unsub);
-        } else if (typeof gpx.addEventListener === 'function') {
-          const unsub = gpx.addEventListener(eventName, handler);
-          if (typeof unsub === 'function') this._unsubscribers.push(unsub);
-        }
-      } catch (err) {}
-    };
-
-    bindEvent(CONST.PAUSE || 'PAUSE', () => {
-      if (typeof onPause === 'function') onPause();
-    });
-    bindEvent(CONST.RESUME || 'RESUME', () => {
-      if (typeof onResume === 'function') onResume();
-    });
-    bindEvent(CONST.SOUND_OFF || 'SOUNDOFF', () => {
-      if (typeof onSoundOff === 'function') onSoundOff();
-    });
-    bindEvent(CONST.SOUND_ON || 'SOUNDON', () => {
-      if (typeof onSoundOn === 'function') onSoundOn();
-    });
 
     return this.loadedPromise || Promise.resolve(true);
   }
@@ -136,8 +152,9 @@ export class GamePixBridge {
   }
 
   /**
-   * Triggers a GamePix interstitial ad break with safe audio/gameplay lifecycle callbacks.
-   * Ensures standalone/offline or blocked embeds never soft-lock.
+   * Triggers a GamePix interstitial ad break.
+   * Always waits for the SDK ad promise to settle before invoking onAfterAd
+   * so audio & gameplay stay paused for the entire duration of the ad.
    */
   async requestInterstitialAd({ onBeforeAd, onAfterAd } = {}) {
     if (this.isShowingAd) return { success: false, skipped: true };
@@ -163,22 +180,7 @@ export class GamePixBridge {
         ]);
       }
 
-      // Add a fallback timeout only if running inside a non-GamePix third-party iframe
-      // (no GamePix parent response and no local #adMainContainer simulator rendered).
-      let timeoutId = null;
-      const adPromise = Promise.resolve(gpx.interstitialAd()).finally(() => {
-        if (timeoutId) clearTimeout(timeoutId);
-      });
-      const safetyPromise = new Promise((resolve) => {
-        timeoutId = setTimeout(() => {
-          const hasTestAdDom = typeof document !== 'undefined' && !!document.getElementById('adMainContainer');
-          if (!hasTestAdDom && window.parent !== window) {
-            resolve({ success: false, timeout: true });
-          }
-        }, 2500);
-      });
-
-      const res = await Promise.race([adPromise, safetyPromise]);
+      const res = await Promise.resolve(gpx.interstitialAd());
       return res || { success: false };
     } catch (err) {
       return { success: false, error: err };
@@ -209,6 +211,13 @@ export class GamePixBridge {
     }
 
     try {
+      if (!this.isReady && this.loadedPromise) {
+        await Promise.race([
+          this.loadedPromise,
+          new Promise((resolve) => setTimeout(resolve, 1000))
+        ]);
+      }
+
       const res = await Promise.resolve(gpx.rewardAd());
       return res || { success: false };
     } catch (err) {
