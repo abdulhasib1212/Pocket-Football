@@ -8,7 +8,7 @@ import { TEAMS, TEAMS_LIST } from './game/constants.js';
 import { AudioManager } from './game/audio.js';
 import { TournamentManager } from './game/tournament.js';
 import { getClubCrestSvg } from './game/crests.js';
-import { GamePixBridge } from './game/gamepix.js';
+import { CrazyGamesBridge } from './game/crazygames.js';
 
 window.addEventListener('DOMContentLoaded', () => {
   const canvas = document.getElementById('gameCanvas');
@@ -17,24 +17,29 @@ window.addEventListener('DOMContentLoaded', () => {
     return;
   }
 
-  // --- Shared Audio, Tournament & GamePix SDK Systems ---
+  // --- Shared Audio, Tournament & CrazyGames SDK v3 Systems ---
   const audio = new AudioManager();
   const tournament = new TournamentManager();
-  const gamePix = new GamePixBridge();
-  let sdkMutedBeforeAd = false;
+  const crazyGames = new CrazyGamesBridge();
   let sdkPausedMatch = false;
 
   const syncMuteButtonsUI = () => {
-    const unmuted = !audio.isMuted;
+    const unmuted = !audio.effectivelyMuted;
     const quickBtn = document.getElementById('soundQuickBtn');
     const muteBtn = document.getElementById('muteToggleBtn');
-    if (quickBtn) quickBtn.textContent = unmuted ? '🔊 Sound' : '🔇 Muted';
-    if (muteBtn) muteBtn.textContent = unmuted ? 'Mute Audio' : 'Unmute Audio';
+    if (quickBtn) {
+      quickBtn.textContent = unmuted ? '🔊 Sound' : '🔇 Muted';
+      quickBtn.disabled = audio.isPlatformMuted;
+      quickBtn.title = audio.isPlatformMuted ? 'Muted by CrazyGames site settings' : 'Toggle Mute';
+    }
+    if (muteBtn) {
+      muteBtn.textContent = unmuted ? 'Mute Audio' : 'Unmute Audio';
+      muteBtn.disabled = audio.isPlatformMuted;
+    }
   };
 
   const pauseForSdk = () => {
     if (!audio.isSdkPaused) {
-      sdkMutedBeforeAd = audio.isMuted;
       audio.setSdkPaused(true);
     }
     syncMuteButtonsUI();
@@ -42,12 +47,12 @@ window.addEventListener('DOMContentLoaded', () => {
       sdkPausedMatch = true;
       activeEngine.setPaused(true);
       audio.setCrowdPaused(true);
+      crazyGames.gameplayStop();
       updateTouchControlsVisibility();
     }
   };
 
   const resumeFromSdk = () => {
-    audio.setMuted(sdkMutedBeforeAd);
     audio.setSdkPaused(false);
     syncMuteButtonsUI();
     if (sdkPausedMatch) {
@@ -56,34 +61,22 @@ window.addEventListener('DOMContentLoaded', () => {
       if (!settingsOpen && appState === 'PLAYING' && activeEngine && !activeEngine.isFullTime && !activeEngine.isHalfTime) {
         activeEngine.setPaused(false);
         audio.setCrowdPaused(false);
+        crazyGames.gameplayStart();
         updateTouchControlsVisibility();
       }
     }
   };
 
-  gamePix.init({
-    onPause: pauseForSdk,
-    onResume: resumeFromSdk,
-    onSoundOff: () => {
-      if (!audio.isSdkPaused && !gamePix.isShowingAd) {
-        sdkMutedBeforeAd = true;
-      }
-      audio.setMuted(true);
-      syncMuteButtonsUI();
-    },
-    onSoundOn: () => {
-      sdkMutedBeforeAd = false;
-      audio.setMuted(false);
-      if (!gamePix.isShowingAd) {
-        audio.setSdkPaused(false);
-      }
+  crazyGames.init({
+    onMuteChange: (platformMuted) => {
+      audio.setPlatformMuted(platformMuted);
       syncMuteButtonsUI();
     }
   });
 
-  const runWithInterstitialAd = async (callback) => {
-    if (gamePix.isShowingAd) return;
-    await gamePix.requestInterstitialAd({
+  const runWithMidgameAd = async (callback) => {
+    if (crazyGames.isShowingAd) return;
+    await crazyGames.requestMidgameAd({
       onBeforeAd: pauseForSdk,
       onAfterAd: resumeFromSdk
     });
@@ -305,7 +298,6 @@ window.addEventListener('DOMContentLoaded', () => {
   let hasDetectedTouch = isMobileOrTabletDevice();
   let lastDesktopInputTime = 0;
   let lastTouchInputTime = 0;
-  let menuMusicTimer = null;
 
   let resetTouchJoystickVisual = () => {};
 
@@ -380,10 +372,6 @@ window.addEventListener('DOMContentLoaded', () => {
     const wasPlaying = appState === 'PLAYING';
     appState = 'MENU';
     isLocalMultiplayerMatch = false;
-    if (menuMusicTimer) {
-      clearTimeout(menuMusicTimer);
-      menuMusicTimer = null;
-    }
     audio.stopCrowdAmbience();
     audio.setMusicDucked(false);
     if (activeEngine) {
@@ -391,18 +379,9 @@ window.addEventListener('DOMContentLoaded', () => {
       activeEngine.stop();
     }
     if (wasPlaying) {
-      audio.setMusicTrack(null);
-      gamePix.gameStop();
-      // Give GamePix portal/SDK time to emit PAUSE before starting/queuing menu theme
-      menuMusicTimer = setTimeout(() => {
-        menuMusicTimer = null;
-        if (appState === 'MENU') {
-          audio.setMusicTrack('menu');
-        }
-      }, 280);
-    } else {
-      audio.setMusicTrack('menu');
+      crazyGames.gameplayStop();
     }
+    audio.setMusicTrack('menu');
     if (inGameHeader) {
       inGameHeader.classList.add('hidden');
     }
@@ -420,6 +399,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
   // Render Match Stats Comparison Bars inside Half-Time Modal
   const showHalfTimeModal = ({ score, homeTeam, awayTeam, stats }) => {
+    crazyGames.gameplayStop();
     audio.stopCrowdAmbience();
     audio.setMusicDucked(false);
     audio.setMusicTrack('halftime');
@@ -536,9 +516,6 @@ window.addEventListener('DOMContentLoaded', () => {
         onScoreChanged: (score) => {
           if (scoreBlueEl) scoreBlueEl.textContent = score.blue;
           if (scoreRedEl) scoreRedEl.textContent = score.red;
-          if (!isLocalMultiplayerMatch) {
-            gamePix.updateScore(score.blue);
-          }
         },
         onTimeUpdated: (remainingSeconds, halfInfo) => {
           if (matchClockEl) {
@@ -600,12 +577,7 @@ window.addEventListener('DOMContentLoaded', () => {
     );
 
     activeEngine.start();
-    if (currentMode === 'TOURNAMENT') {
-      gamePix.updateLevel((tournament.currentRoundIndex || 0) + 1);
-    } else {
-      gamePix.updateLevel(1);
-    }
-    gamePix.gameStart();
+    crazyGames.gameplayStart();
     audio.setMusicDucked(false);
     audio.setMusicTrack(null);
     audio.startCrowdAmbience({ isTournamentFinal });
@@ -687,13 +659,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
   // --- Match Finished / Results Presentation with Comprehensive Tie Logic ---
   const handleMatchFinished = ({ score, homeTeam, awayTeam, winner, isDraw, isGoldenGoalWin, isPenaltyShootout, penalties, mvp }) => {
-    gamePix.gameStop();
-    if (!isLocalMultiplayerMatch) {
-      gamePix.updateScore(score.blue);
-      if (winner === 'blue') {
-        gamePix.happyMoment();
-      }
-    }
+    crazyGames.gameplayStop();
     audio.stopCrowdAmbience();
     audio.setMusicDucked(false);
     audio.setMusicTrack('fulltime');
@@ -789,6 +755,7 @@ window.addEventListener('DOMContentLoaded', () => {
             if (activeEngine) {
               activeEngine.startGoldenGoalExtraTime();
             }
+            crazyGames.gameplayStart();
             updateTouchControlsVisibility();
           };
         }
@@ -867,7 +834,7 @@ window.addEventListener('DOMContentLoaded', () => {
     }
     audio.playGoalChime();
     audio.swellCrowd(1.0, 4.0);
-    gamePix.happyMoment();
+    crazyGames.happytime();
     showScreen(championModal);
   };
 
@@ -1209,10 +1176,11 @@ window.addEventListener('DOMContentLoaded', () => {
     startSecondHalfBtn.addEventListener('click', () => {
       clickSound();
       hideAllOverlays();
-      runWithInterstitialAd(() => {
+      runWithMidgameAd(() => {
         if (activeEngine) {
           activeEngine.startSecondHalf();
         }
+        crazyGames.gameplayStart();
         audio.setMusicDucked(false);
         audio.setMusicTrack(null);
         audio.startCrowdAmbience({ isTournamentFinal: !!(activeEngine && activeEngine.isTournamentFinal) });
@@ -1250,7 +1218,7 @@ window.addEventListener('DOMContentLoaded', () => {
   if (ftRematchBtn) {
     ftRematchBtn.addEventListener('click', () => {
       clickSound();
-      runWithInterstitialAd(() => {
+      runWithMidgameAd(() => {
         triggerRematch();
       });
     });
@@ -1260,7 +1228,7 @@ window.addEventListener('DOMContentLoaded', () => {
   if (ftContinueTournamentBtn) {
     ftContinueTournamentBtn.addEventListener('click', () => {
       clickSound();
-      runWithInterstitialAd(() => {
+      runWithMidgameAd(() => {
         audio.setMusicTrack('menu');
         updateTournamentBadge();
         renderTournamentBracket();
@@ -1290,7 +1258,7 @@ window.addEventListener('DOMContentLoaded', () => {
   if (mvpRematchBtn) {
     mvpRematchBtn.addEventListener('click', () => {
       clickSound();
-      runWithInterstitialAd(() => {
+      runWithMidgameAd(() => {
         triggerRematch();
       });
     });
@@ -1300,7 +1268,7 @@ window.addEventListener('DOMContentLoaded', () => {
   if (mvpContinueTournBtn) {
     mvpContinueTournBtn.addEventListener('click', () => {
       clickSound();
-      runWithInterstitialAd(() => {
+      runWithMidgameAd(() => {
         audio.setMusicTrack('menu');
         updateTournamentBadge();
         renderTournamentBracket();
@@ -1622,10 +1590,8 @@ window.addEventListener('DOMContentLoaded', () => {
   if (soundQuickBtn) {
     soundQuickBtn.addEventListener('click', () => {
       clickSound();
-      const unmuted = audio.toggleSound();
-      soundQuickBtn.textContent = unmuted ? '🔊 Sound' : '🔇 Muted';
-      const muteBtn = document.getElementById('muteToggleBtn');
-      if (muteBtn) muteBtn.textContent = unmuted ? 'Mute Audio' : 'Unmute Audio';
+      audio.toggleSound();
+      syncMuteButtonsUI();
     });
   }
 
@@ -1640,6 +1606,7 @@ window.addEventListener('DOMContentLoaded', () => {
     if (appState !== 'PLAYING' || !activeEngine || activeEngine.isFullTime || activeEngine.isHalfTime) return;
     settingsReturnState = 'PLAYING';
     activeEngine.setPaused(true);
+    crazyGames.gameplayStop();
     audio.setMusicDucked(true);
     audio.setCrowdPaused(true);
     if (settingsPausedBadge) settingsPausedBadge.classList.remove('hidden');
@@ -1660,6 +1627,7 @@ window.addEventListener('DOMContentLoaded', () => {
       if (activeEngine) {
         activeEngine.setPaused(false);
       }
+      crazyGames.gameplayStart();
       updateTouchControlsVisibility();
     } else {
       audio.setMusicDucked(false);
@@ -1725,14 +1693,14 @@ window.addEventListener('DOMContentLoaded', () => {
         !activeEngine.isPaused &&
         !activeEngine.isFullTime &&
         !activeEngine.isHalfTime &&
-        !gamePix.isShowingAd &&
+        !crazyGames.isShowingAd &&
         !audio.isSdkPaused
       ) {
         openPauseMenu();
       }
-    } else if (!audio.isSdkPaused && !audio.isMuted && audio.ctx && audio.ctx.state === 'suspended') {
+    } else if (!audio.isSdkPaused && !audio.effectivelyMuted && audio.ctx && audio.ctx.state === 'suspended') {
       audio.ctx.resume().then(() => {
-        if (audio.isSdkPaused || audio.isMuted || document.hidden) return;
+        if (audio.isSdkPaused || audio.effectivelyMuted || document.hidden) return;
         if (audio.currentTrack && audio.musicVolume > 0.005) {
           audio.ensureMusicSchedulerRunning();
         }
@@ -1828,9 +1796,8 @@ window.addEventListener('DOMContentLoaded', () => {
   if (muteToggleBtn) {
     muteToggleBtn.addEventListener('click', () => {
       clickSound();
-      const unmuted = audio.toggleSound();
-      muteToggleBtn.textContent = unmuted ? 'Mute Audio' : 'Unmute Audio';
-      if (soundQuickBtn) soundQuickBtn.textContent = unmuted ? '🔊 Sound' : '🔇 Muted';
+      audio.toggleSound();
+      syncMuteButtonsUI();
     });
   }
 

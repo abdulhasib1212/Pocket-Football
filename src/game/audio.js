@@ -24,6 +24,7 @@ export class AudioManager {
     this.musicVolume = 0.65;
     this.sfxVolume = 0.9;
     this.isMuted = false;
+    this.isPlatformMuted = false;
     this.isSdkPaused = false;
 
     // Gain nodes for audio routing
@@ -76,7 +77,7 @@ export class AudioManager {
         // musicGainNode -> musicDuckGainNode --------------> masterGainNode -> destination
         // crowdAtmosphereGainNode -> musicDuckGainNode ----> masterGainNode -> destination
         this.masterGainNode = this.ctx.createGain();
-        this.masterGainNode.gain.setValueAtTime(this.isMuted ? 0 : this.masterVolume, this.ctx.currentTime);
+        this.masterGainNode.gain.setValueAtTime(this.effectivelyMuted ? 0 : this.masterVolume, this.ctx.currentTime);
         this.masterGainNode.connect(this.ctx.destination);
 
         this.musicDuckGainNode = this.ctx.createGain();
@@ -111,18 +112,18 @@ export class AudioManager {
     if (this.ctx && this.ctx.state === 'suspended') {
       this.ctx.resume().then(() => {
         if (this.isSdkPaused) return;
-        if (this.currentTrack && !this.isMuted && this.musicVolume > 0.005) {
+        if (this.currentTrack && !this.effectivelyMuted && this.musicVolume > 0.005) {
           this.ensureMusicSchedulerRunning();
         }
-        if (this.isCrowdActive && !this.isCrowdPaused && !this.isMuted && this.musicVolume > 0.005) {
+        if (this.isCrowdActive && !this.isCrowdPaused && !this.effectivelyMuted && this.musicVolume > 0.005) {
           this.ensureCrowdNodesStarted();
         }
       }).catch(() => {});
     } else if (this.ctx) {
-      if (this.currentTrack && !this.isMuted && this.musicVolume > 0.005) {
+      if (this.currentTrack && !this.effectivelyMuted && this.musicVolume > 0.005) {
         this.ensureMusicSchedulerRunning();
       }
-      if (this.isCrowdActive && !this.isCrowdPaused && !this.isMuted && this.musicVolume > 0.005) {
+      if (this.isCrowdActive && !this.isCrowdPaused && !this.effectivelyMuted && this.musicVolume > 0.005) {
         this.ensureCrowdNodesStarted();
       }
     }
@@ -181,7 +182,7 @@ export class AudioManager {
 
   setMasterVolume(val) {
     this.masterVolume = Math.max(0, Math.min(1, Number(val) || 0));
-    if (this.masterGainNode && this.ctx && !this.isMuted && !this.isSdkPaused) {
+    if (this.masterGainNode && this.ctx && !this.effectivelyMuted && !this.isSdkPaused) {
       this.masterGainNode.gain.setTargetAtTime(this.masterVolume, this.ctx.currentTime, 0.05);
     }
   }
@@ -196,7 +197,7 @@ export class AudioManager {
     }
     if (this.musicVolume <= 0.005) {
       this.stopMusicScheduler();
-    } else if (!this.isMuted && !this.isSdkPaused) {
+    } else if (!this.effectivelyMuted && !this.isSdkPaused) {
       if (this.currentTrack) {
         this.ensureMusicSchedulerRunning();
       }
@@ -248,14 +249,52 @@ export class AudioManager {
     }, Math.max(200, durationSec * 1000));
   }
 
+  get effectivelyMuted() {
+    return this.isMuted || this.isPlatformMuted;
+  }
+
+  _syncMuteGainAndPlayback() {
+    this.enabled = !this.effectivelyMuted && !this.isSdkPaused;
+    if (this.masterGainNode && this.ctx) {
+      try {
+        this.masterGainNode.gain.cancelScheduledValues(this.ctx.currentTime);
+        this.masterGainNode.gain.setTargetAtTime(
+          (this.effectivelyMuted || this.isSdkPaused) ? 0 : this.masterVolume,
+          this.ctx.currentTime,
+          0.03
+        );
+      } catch (e) {}
+    }
+    if (this.effectivelyMuted || this.isSdkPaused) {
+      this.stopMusicScheduler();
+    } else if (this.musicVolume > 0.005) {
+      if (this.currentTrack) {
+        this.ensureMusicSchedulerRunning();
+      }
+      if (this.isCrowdActive && !this.isCrowdPaused) {
+        this.ensureCrowdNodesStarted();
+      }
+    }
+  }
+
   toggleSound() {
+    if (this.isPlatformMuted) {
+      // CrazyGames platform muteAudio takes priority over in-game toggle
+      this._syncMuteGainAndPlayback();
+      return false;
+    }
     this.setMuted(!this.isMuted);
-    return !this.isMuted;
+    return !this.effectivelyMuted;
+  }
+
+  setPlatformMuted(muted) {
+    this.isPlatformMuted = !!muted;
+    this._syncMuteGainAndPlayback();
   }
 
   setSdkPaused(paused) {
     this.isSdkPaused = !!paused;
-    this.enabled = !this.isMuted && !this.isSdkPaused;
+    this.enabled = !this.effectivelyMuted && !this.isSdkPaused;
 
     if (this.isSdkPaused) {
       this.stopMusicScheduler();
@@ -274,12 +313,12 @@ export class AudioManager {
     if (this.masterGainNode && this.ctx) {
       try {
         this.masterGainNode.gain.cancelScheduledValues(this.ctx.currentTime);
-        this.masterGainNode.gain.setValueAtTime(this.isMuted ? 0 : this.masterVolume, this.ctx.currentTime);
+        this.masterGainNode.gain.setValueAtTime(this.effectivelyMuted ? 0 : this.masterVolume, this.ctx.currentTime);
       } catch (e) {}
     }
 
     const resumePlayback = () => {
-      if (this.isSdkPaused || this.isMuted) return;
+      if (this.isSdkPaused || this.effectivelyMuted) return;
       if (this.musicVolume > 0.005) {
         if (this.currentTrack) {
           this.ensureMusicSchedulerRunning();
@@ -290,7 +329,7 @@ export class AudioManager {
       }
     };
 
-    if (this.ctx && this.ctx.state === 'suspended' && !this.isMuted) {
+    if (this.ctx && this.ctx.state === 'suspended' && !this.effectivelyMuted) {
       this.ctx.resume().then(resumePlayback).catch(() => {});
     } else {
       resumePlayback();
@@ -299,24 +338,7 @@ export class AudioManager {
 
   setMuted(muted) {
     this.isMuted = !!muted;
-    this.enabled = !this.isMuted && !this.isSdkPaused;
-    if (this.masterGainNode && this.ctx) {
-      this.masterGainNode.gain.setTargetAtTime(
-        (this.isMuted || this.isSdkPaused) ? 0 : this.masterVolume,
-        this.ctx.currentTime,
-        0.03
-      );
-    }
-    if (this.isMuted || this.isSdkPaused) {
-      this.stopMusicScheduler();
-    } else if (this.musicVolume > 0.005) {
-      if (this.currentTrack) {
-        this.ensureMusicSchedulerRunning();
-      }
-      if (this.isCrowdActive && !this.isCrowdPaused) {
-        this.ensureCrowdNodesStarted();
-      }
-    }
+    this._syncMuteGainAndPlayback();
   }
 
   // =========================================================================
@@ -338,13 +360,13 @@ export class AudioManager {
     this.chantHoldOffTimer = 1.2;
     this.chantTimer = this.getNextChantDelay(true);
 
-    if (this.ctx && this.ctx.state === 'running' && !this.isMuted && !this.isSdkPaused && this.musicVolume > 0.005) {
+    if (this.ctx && this.ctx.state === 'running' && !this.effectivelyMuted && !this.isSdkPaused && this.musicVolume > 0.005) {
       this.ensureCrowdNodesStarted();
     }
   }
 
   ensureCrowdNodesStarted() {
-    if (this.isSdkPaused || this.isMuted) return;
+    if (this.isSdkPaused || this.effectivelyMuted) return;
     if (!this.ctx || !this.crowdAtmosphereGainNode || !this.crowdLoopBuffer) return;
     if (this.crowdSourceNode) {
       // Already running; ensure gain matches active/unpaused state
@@ -492,7 +514,7 @@ export class AudioManager {
       this.chantHoldOffTimer = Math.max(0, this.chantHoldOffTimer - dt);
     }
 
-    if (this.ctx && this.ctx.state === 'running' && !this.isMuted && !this.isSdkPaused && this.musicVolume > 0.005) {
+    if (this.ctx && this.ctx.state === 'running' && !this.effectivelyMuted && !this.isSdkPaused && this.musicVolume > 0.005) {
       if (!this.crowdSourceNode) {
         this.ensureCrowdNodesStarted();
       }
@@ -955,7 +977,7 @@ export class AudioManager {
       : null;
 
     if (this.currentTrack === normalized) {
-      if (normalized && !this.isMuted && !this.isSdkPaused && this.musicVolume > 0.005) {
+      if (normalized && !this.effectivelyMuted && !this.isSdkPaused && this.musicVolume > 0.005) {
         this.ensureMusicSchedulerRunning();
       }
       return;
@@ -972,7 +994,7 @@ export class AudioManager {
     if (this.ctx) {
       this.nextNoteTime = this.ctx.currentTime + 0.06;
     }
-    if (!this.isMuted && !this.isSdkPaused && this.musicVolume > 0.005) {
+    if (!this.effectivelyMuted && !this.isSdkPaused && this.musicVolume > 0.005) {
       this.ensureMusicSchedulerRunning();
     }
   }
@@ -983,13 +1005,13 @@ export class AudioManager {
 
   ensureMusicSchedulerRunning() {
     if (this.schedulerId || !this.ctx || this.ctx.state !== 'running') return;
-    if (!this.currentTrack || this.isMuted || this.isSdkPaused || this.musicVolume <= 0.005) return;
+    if (!this.currentTrack || this.effectivelyMuted || this.isSdkPaused || this.musicVolume <= 0.005) return;
 
     this.nextNoteTime = Math.max(this.nextNoteTime || 0, this.ctx.currentTime + 0.04);
     const scheduleAheadTime = 0.16;
 
     this.schedulerId = setInterval(() => {
-      if (!this.ctx || this.ctx.state !== 'running' || !this.currentTrack || this.isMuted || this.isSdkPaused || this.musicVolume <= 0.005) {
+      if (!this.ctx || this.ctx.state !== 'running' || !this.currentTrack || this.effectivelyMuted || this.isSdkPaused || this.musicVolume <= 0.005) {
         return;
       }
       // Guard against huge time jumps if browser tab was backgrounded

@@ -353,7 +353,7 @@
   transition: opacity 0.2s ease;
 }
 
-/* Beat GamePix SDK's injected `* { touch-action: none }` inside all menu/modal overlays */
+/* Ensure smooth vertical scrolling and responsive taps inside all menu/modal overlays */
 .screen-overlay,
 .screen-overlay * {
   touch-action: pan-y;
@@ -2181,10 +2181,5 @@ body.touch-hud-active .arcade-footer {
   .modal-actions-footer {
     justify-content: space-between;
   }
-}
-
-/* Ensure GamePix test/interstitial ad overlay sits above game HUD & modals */
-#adMainContainer {
-  z-index: 99999 !important;
 }
 
