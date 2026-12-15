@@ -50,7 +50,7 @@ export class Ball {
     this.trail = [];
   }
 
-  update(dt, onGoalScored, onGoalKick, audio) {
+  update(dt, onGoalScored, onGoalKick, audio, hooks = null) {
     if (this.lastPassInfo) {
       this.lastPassInfo.ttl -= dt;
       if (
@@ -141,7 +141,11 @@ export class Ball {
       if (this.z <= 0) {
         this.z = 0;
         if (Math.abs(this.vz) > 20) {
+          const impactVz = Math.abs(this.vz);
           this.vz = -this.vz * PHYSICS.BALL_RESTITUTION_GROUND;
+          if (impactVz > 48 && hooks?.onBounce) {
+            hooks.onBounce(this.x, this.y, impactVz);
+          }
         } else {
           this.vz = 0;
         }
@@ -164,7 +168,8 @@ export class Ball {
         audio,
         prevX,
         prevY,
-        prevZ
+        prevZ,
+        hooks
       );
       if (boundaryEvent === 'goal_kick' || this.carrier) {
         break;
@@ -192,11 +197,19 @@ export class Ball {
       this.shotAtGoalTeam = null;
     }
 
-    // 6. Ball speed trail for powerful & curving shots
-    if (speed > 330 && !this.hasScoredInNet) {
+    // 6. Ball speed & aerial arc trail for shots and crisp passes
+    if ((speed > 265 || (this.z > 10 && speed > 160)) && !this.hasScoredInNet) {
       const isCurving = Math.abs(this.curveSpin) > 0.15;
-      this.trail.push({ x: this.x, y: this.y, z: this.z, alpha: isCurving ? 0.72 : 0.6, curved: isCurving });
-      const maxTrail = isCurving ? 10 : 6;
+      const isShot = !!this.shotAtGoalTeam || speed > 410;
+      this.trail.push({
+        x: this.x,
+        y: this.y,
+        z: this.z,
+        alpha: isShot ? 0.72 : 0.45,
+        curved: isCurving,
+        lofted: this.z > 12 && !isShot,
+      });
+      const maxTrail = isCurving ? 11 : isShot ? 8 : 5;
       while (this.trail.length > maxTrail) this.trail.shift();
     } else if (this.trail.length > 0) {
       this.trail.shift();
@@ -209,7 +222,8 @@ export class Ball {
     audio,
     prevX = this.x,
     prevY = this.y,
-    prevZ = this.z
+    prevZ = this.z,
+    hooks = null
   ) {
     const halfW = PITCH.WIDTH / 2;
     const halfH = PITCH.HEIGHT / 2;
@@ -228,13 +242,13 @@ export class Ball {
 
     // B. Check 3D Crossbar & Goal Posts (skipped once goal is already scored in net)
     if (!this.hasScoredInNet) {
-      this.checkCrossbarCollision(-halfW, audio);
-      this.checkCrossbarCollision(halfW, audio);
+      this.checkCrossbarCollision(-halfW, audio, hooks);
+      this.checkCrossbarCollision(halfW, audio, hooks);
 
-      this.checkPostCollision(-halfW, -halfGoalW, audio);
-      this.checkPostCollision(-halfW, halfGoalW, audio);
-      this.checkPostCollision(halfW, -halfGoalW, audio);
-      this.checkPostCollision(halfW, halfGoalW, audio);
+      this.checkPostCollision(-halfW, -halfGoalW, audio, hooks);
+      this.checkPostCollision(-halfW, halfGoalW, audio, hooks);
+      this.checkPostCollision(halfW, -halfGoalW, audio, hooks);
+      this.checkPostCollision(halfW, halfGoalW, audio, hooks);
     }
 
     // C. Left & Right Goal Lines, Nets & Out of Bounds
@@ -411,7 +425,7 @@ export class Ball {
     return null;
   }
 
-  checkCrossbarCollision(goalLineX, audio) {
+  checkCrossbarCollision(goalLineX, audio, hooks = null) {
     const halfGoalW = PITCH.GOAL_WIDTH / 2;
     const goalH = PITCH.GOAL_HEIGHT;
     const barR = PITCH.POST_RADIUS;
@@ -434,10 +448,14 @@ export class Ball {
 
       const dot = this.vx * nx + this.vy * ny + this.vz * nz;
       if (dot < 0) {
+        const impactSpd = Math.abs(dot);
         this.vx = (this.vx - 2 * dot * nx) * PHYSICS.BALL_RESTITUTION_POST;
         this.vy = (this.vy - 2 * dot * ny) * PHYSICS.BALL_RESTITUTION_POST;
         this.vz = (this.vz - 2 * dot * nz) * PHYSICS.BALL_RESTITUTION_POST;
 
+        if (hooks?.onWoodwork) {
+          hooks.onWoodwork(this.x, this.y, this.z, impactSpd);
+        }
         if (audio) {
           audio.playPostClank();
           const dirIntoGoal = Math.sign(goalLineX) || 1;
@@ -449,7 +467,7 @@ export class Ball {
     }
   }
 
-  checkPostCollision(postX, postY, audio) {
+  checkPostCollision(postX, postY, audio, hooks = null) {
     const postR = PITCH.POST_RADIUS;
     const dx = this.x - postX;
     const dy = this.y - postY;
@@ -465,8 +483,12 @@ export class Ball {
       // Elastic reflection
       const dot = this.vx * nx + this.vy * ny;
       if (dot < 0) {
+        const impactSpd = Math.abs(dot);
         this.vx = (this.vx - 2 * dot * nx) * PHYSICS.BALL_RESTITUTION_POST;
         this.vy = (this.vy - 2 * dot * ny) * PHYSICS.BALL_RESTITUTION_POST;
+        if (hooks?.onWoodwork) {
+          hooks.onWoodwork(this.x, this.y, this.z, impactSpd);
+        }
         if (audio) {
           audio.playPostClank();
           const dirIntoGoal = Math.sign(postX) || 1;
@@ -479,41 +501,57 @@ export class Ball {
   }
 
   render(ctx, camera) {
-    // 1. Ball Shadow on ground (x, y, 0)
+    // 1. Ball Shadow on ground (x, y, 0) + subtle drop-zone ring when airborne
     const shadowPos = camera.worldToScreen(this.x, this.y, 0);
-    const shadowScale = Math.max(0.4, 1 - this.z / 180);
-    const shadowAlpha = Math.max(0.12, 0.42 * (1 - this.z / 160));
+    const shadowScale = Math.max(0.42, 1 - this.z / 170);
+    const shadowAlpha = Math.max(0.14, 0.44 * (1 - this.z / 150));
 
     ctx.save();
     ctx.beginPath();
-    const sRx = this.radius * camera.zoom * shadowScale * 1.1;
-    const sRy = this.radius * camera.zoom * shadowScale * 0.7;
+    const sRx = this.radius * camera.zoom * shadowScale * 1.15;
+    const sRy = this.radius * camera.zoom * shadowScale * 0.72;
     ctx.ellipse(shadowPos.x, shadowPos.y, sRx, sRy, 0, 0, Math.PI * 2);
     ctx.fillStyle = `rgba(15, 23, 42, ${shadowAlpha})`;
     ctx.fill();
+
+    if (this.z > 8) {
+      const dropRingAlpha = Math.min(0.45, (this.z - 8) / 70);
+      const dropRx = this.radius * camera.zoom * 1.1;
+      const dropRy = dropRx * 0.72;
+      ctx.strokeStyle = `rgba(248, 250, 252, ${dropRingAlpha})`;
+      ctx.lineWidth = Math.max(1, 1.3 * camera.zoom);
+      ctx.setLineDash([3 * camera.zoom, 3 * camera.zoom]);
+      ctx.beginPath();
+      ctx.ellipse(shadowPos.x, shadowPos.y, dropRx, dropRy, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
     ctx.restore();
 
-    // 2. High-speed Motion Trail
+    // 2. High-speed Motion & Arc Trail
     if (this.trail.length > 0) {
       ctx.save();
       for (let i = 0; i < this.trail.length; i++) {
         const pt = this.trail[i];
         const screenPt = camera.worldToScreen(pt.x, pt.y, pt.z);
-        const frac = i / this.trail.length;
-        const r = this.radius * camera.zoom * (0.55 + 0.45 * frac);
+        const frac = (i + 1) / this.trail.length;
+        const r = this.radius * camera.zoom * (0.45 + 0.5 * frac);
         ctx.beginPath();
         ctx.arc(screenPt.x, screenPt.y, r, 0, Math.PI * 2);
         ctx.fillStyle = pt.curved
-          ? `rgba(253, 224, 71, ${pt.alpha * frac * 0.42})`
-          : `rgba(255, 255, 255, ${pt.alpha * frac * 0.4})`;
+          ? `rgba(253, 224, 71, ${pt.alpha * frac * 0.45})`
+          : pt.lofted
+            ? `rgba(125, 211, 252, ${pt.alpha * frac * 0.36})`
+            : `rgba(255, 255, 255, ${pt.alpha * frac * 0.42})`;
         ctx.fill();
       }
       ctx.restore();
     }
 
-    // 3. Ball Body at (x, y, z)
+    // 3. Ball Body at (x, y, z) with subtle 2.5D altitude scale
     const screenPos = camera.worldToScreen(this.x, this.y, this.z);
-    const screenR = Math.max(4, this.radius * camera.zoom);
+    const zScale = 1 + Math.min(0.24, this.z / 240);
+    const screenR = Math.max(4, this.radius * camera.zoom * zScale);
 
     ctx.save();
     ctx.translate(screenPos.x, screenPos.y);

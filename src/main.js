@@ -206,7 +206,7 @@ window.addEventListener('DOMContentLoaded', () => {
     if (!arcadeFooterTextEl) return;
     if (is2p) {
       arcadeFooterTextEl.innerHTML = `
-        <span><strong>P1:</strong> <span class="key-badge">WASD</span> Move <span class="sep">·</span> <span class="key-badge">X</span> Pass <span class="sep">·</span> <span class="key-badge">Space</span> Shoot <span class="sep">·</span> <span class="key-badge">Q</span> Switch</span>
+        <span><strong>P1:</strong> <span class="key-badge">WASD</span> Move <span class="sep">·</span> <span class="key-badge">Shift</span> Sprint <span class="sep">·</span> <span class="key-badge">X</span> Pass <span class="sep">·</span> <span class="key-badge">Space</span> Shoot</span>
         <span class="sep">|</span>
         <span><strong>P2:</strong> <span class="key-badge">Arrows</span> Move <span class="sep">·</span> <span class="key-badge">K</span> Pass <span class="sep">·</span> <span class="key-badge">J</span> Shoot <span class="sep">·</span> <span class="key-badge">L</span> Switch</span>
         <span class="sep">|</span>
@@ -217,7 +217,9 @@ window.addEventListener('DOMContentLoaded', () => {
         <span>Controls: </span>
         <span class="key-badge">WASD</span> Move
         <span class="sep">·</span>
-        <span class="key-badge">X</span> Pass
+        <span class="key-badge">Shift</span> Sprint
+        <span class="sep">·</span>
+        <span class="key-badge">X</span> Pass / Loft
         <span class="sep">·</span>
         <span class="key-badge">Space</span> Shoot / Tackle
         <span class="sep">·</span>
@@ -352,7 +354,7 @@ window.addEventListener('DOMContentLoaded', () => {
   }, { passive: true });
 
   window.addEventListener('keydown', (e) => {
-    const gameplayKey = /^(KeyW|KeyA|KeyS|KeyD|ArrowUp|ArrowDown|ArrowLeft|ArrowRight|Space|KeyX|KeyQ|KeyJ|KeyK|KeyL)$/.test(e.code || '');
+    const gameplayKey = /^(KeyW|KeyA|KeyS|KeyD|ArrowUp|ArrowDown|ArrowLeft|ArrowRight|Space|ShiftLeft|ShiftRight|Slash|KeyX|KeyQ|KeyJ|KeyK|KeyL)$/.test(e.code || '');
     if (!gameplayKey) return;
     lastDesktopInputTime = performance.now();
     if (hasDetectedTouch && !isMobileOrTabletDevice() && appState === 'PLAYING') {
@@ -498,11 +500,11 @@ window.addEventListener('DOMContentLoaded', () => {
 
     // Update HUD with team metadata & high-contrast accent colors
     if (homeShortNameEl) {
-      homeShortNameEl.textContent = homeTeamConfig.shortName || 'CTY';
+      homeShortNameEl.textContent = homeTeamConfig.shortName || 'HRB';
       homeShortNameEl.style.color = homeTeamConfig.accentColor || '#38BDF8';
     }
     if (awayShortNameEl) {
-      awayShortNameEl.textContent = awayTeamConfig.shortName || 'UTD';
+      awayShortNameEl.textContent = awayTeamConfig.shortName || 'IRN';
       awayShortNameEl.style.color = awayTeamConfig.accentColor || '#FBBF24';
     }
     setBadgeContent(homeBadgeIconEl, homeTeamConfig, 'club-logo-hud');
@@ -1085,6 +1087,18 @@ window.addEventListener('DOMContentLoaded', () => {
   // --- UI Event Handlers ---
 
   // Main Menu Buttons
+  const instantKickoffBtn = document.getElementById('instantKickoffBtn');
+  if (instantKickoffBtn) {
+    instantKickoffBtn.addEventListener('click', () => {
+      clickSound();
+      currentMode = 'QUICK_MATCH';
+      selectedQuickPlayersMode = '1p';
+      const homeTeam = TEAMS[quickMatchHomeTeamId] || TEAMS.waves;
+      const awayTeam = TEAMS[quickMatchAwayTeamId] || TEAMS.strikers;
+      startMatch(homeTeam, awayTeam, quickMatchDuration, false);
+    });
+  }
+
   const startQuickMatchBtn = document.getElementById('startQuickMatchBtn');
   if (startQuickMatchBtn) {
     startQuickMatchBtn.addEventListener('click', () => {
@@ -1137,14 +1151,14 @@ window.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // Quick Match Launch & Cancel
+  // Quick Match Launch & Cancel (snappy direct kickoff without redundant interstitial modal)
   const launchQuickMatchBtn = document.getElementById('launchQuickMatchBtn');
   if (launchQuickMatchBtn) {
     launchQuickMatchBtn.addEventListener('click', () => {
       clickSound();
       const homeTeam = TEAMS[quickMatchHomeTeamId] || TEAMS.waves;
       const awayTeam = TEAMS[quickMatchAwayTeamId] || TEAMS.strikers;
-      showPreMatchIntro(homeTeam, awayTeam, quickMatchDuration, selectedQuickPlayersMode === '2p');
+      startMatch(homeTeam, awayTeam, quickMatchDuration, selectedQuickPlayersMode === '2p');
     });
   }
 
@@ -1235,7 +1249,7 @@ window.addEventListener('DOMContentLoaded', () => {
     const awayTeam = lastActiveAwayTeam || TEAMS[quickMatchAwayTeamId] || TEAMS.strikers;
     const dur = lastActiveDuration || quickMatchDuration;
     const is2p = lastActiveIsLocal2p;
-    showPreMatchIntro(homeTeam, awayTeam, dur, is2p);
+    startMatch(homeTeam, awayTeam, dur, is2p);
   };
 
   const ftViewMvpBtn = document.getElementById('ftViewMvpBtn');

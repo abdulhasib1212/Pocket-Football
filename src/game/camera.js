@@ -21,6 +21,40 @@ export class Camera {
 
     this.mode = 'FOLLOW'; // 'FOLLOW' (tracks player widely) or 'OVERVIEW' (full pitch)
     this.smoothing = 0.16; // Fluid, responsive tracking
+
+    // Subtle transient screen shake (screen space px)
+    this.shakeIntensity = 0;
+    this.shakeTimer = 0;
+    this.shakeDuration = 0.2;
+    this.shakeOffsetX = 0;
+    this.shakeOffsetY = 0;
+  }
+
+  triggerShake(intensity = 5, duration = 0.2) {
+    const reducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reducedMotion) return;
+    if (intensity >= this.shakeIntensity || this.shakeTimer <= 0) {
+      this.shakeIntensity = Math.min(11, intensity);
+      this.shakeDuration = Math.max(0.08, duration);
+      this.shakeTimer = this.shakeDuration;
+    }
+  }
+
+  updateShake(dt) {
+    if (this.shakeTimer > 0) {
+      this.shakeTimer = Math.max(0, this.shakeTimer - dt);
+      const decay = this.shakeTimer / this.shakeDuration;
+      const mag = this.shakeIntensity * decay;
+      this.shakeOffsetX = (Math.random() * 2 - 1) * mag;
+      this.shakeOffsetY = (Math.random() * 2 - 1) * mag;
+    } else {
+      this.shakeIntensity = 0;
+      this.shakeOffsetX = 0;
+      this.shakeOffsetY = 0;
+    }
   }
 
   setViewportSize(w, h) {
@@ -142,14 +176,15 @@ export class Camera {
     this.x += (this.targetX - this.x) * t;
     this.y += (this.targetY - this.y) * t;
     this.zoom += (this.targetZoom - this.zoom) * t;
+    this.updateShake(dt);
   }
 
   /**
    * Projects World (wx, wy, wz) to Screen (sx, sy) in CSS logical pixels
    */
   worldToScreen(wx, wy, wz = 0) {
-    const cx = this.viewportWidth / 2;
-    const cy = this.viewportHeight / 2;
+    const cx = this.viewportWidth / 2 + this.shakeOffsetX;
+    const cy = this.viewportHeight / 2 + this.shakeOffsetY;
 
     const sx = cx + (wx - this.x) * this.zoom;
     const sy = cy + ((wy - this.y) * PHYSICS.TILT_Y - wz) * this.zoom;

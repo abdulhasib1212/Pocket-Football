@@ -57,13 +57,13 @@ export const PHYSICS = {
 };
 
 /**
- * 8 Selectable Teams with Distinct Colors, High-Contrast UI Accents, Rosters and Kits
+ * 8 Selectable Original Clubs with Distinct Colors, High-Contrast UI Accents, Rosters and Kits
  */
 export const TEAMS = {
   waves: {
     id: 'waves',
-    name: 'Blue City',
-    shortName: 'CTY',
+    name: 'Harbor FC',
+    shortName: 'HRB',
     badge: '⛵',
     rating: 93,
     shirtColor: '#6CABDD',
@@ -75,15 +75,15 @@ export const TEAMS = {
     gkColor: '#FDE047',
     gkShorts: '#0F172A',
     roster: {
-      gk: { name: 'Edersan', number: 31 },
-      df: { name: 'Kampany', number: 4 },
-      fw: { name: 'Haalond', number: 9 }
+      gk: { name: 'L. Corvus', number: 31 },
+      df: { name: 'M. Vermeer', number: 4 },
+      fw: { name: 'T. Halvard', number: 9 }
     }
   },
   strikers: {
     id: 'strikers',
-    name: 'Red United',
-    shortName: 'UTD',
+    name: 'Ironclad FC',
+    shortName: 'IRN',
     badge: '🔱',
     rating: 91,
     shirtColor: '#DA291C',
@@ -95,15 +95,15 @@ export const TEAMS = {
     gkColor: '#10B981',
     gkShorts: '#111827',
     roster: {
-      gk: { name: 'De Gea', number: 1 },
-      df: { name: 'Ferdinend', number: 5 },
-      fw: { name: 'Ronaldo', number: 7 }
+      gk: { name: 'D. Vega', number: 1 },
+      df: { name: 'B. Sterling', number: 5 },
+      fw: { name: 'R. Tavares', number: 7 }
     }
   },
   blancos: {
     id: 'blancos',
-    name: 'Madrid Blancos',
-    shortName: 'MAD',
+    name: 'Royal Crest',
+    shortName: 'ROY',
     badge: '👑',
     rating: 94,
     shirtColor: '#F8FAFC',
@@ -115,15 +115,15 @@ export const TEAMS = {
     gkColor: '#0284C7',
     gkShorts: '#0F172A',
     roster: {
-      gk: { name: 'Courtoas', number: 1 },
-      df: { name: 'Ramas', number: 4 },
-      fw: { name: 'Mbeppe', number: 7 }
+      gk: { name: 'T. Laurent', number: 1 },
+      df: { name: 'C. Navarro', number: 4 },
+      fw: { name: 'K. Moreau', number: 7 }
     }
   },
   blau: {
     id: 'blau',
-    name: 'Barcelona Blaugrana',
-    shortName: 'BAR',
+    name: 'Solara CF',
+    shortName: 'SOL',
     badge: '🟣',
     rating: 93,
     shirtColor: '#800020',
@@ -135,15 +135,15 @@ export const TEAMS = {
     gkColor: '#10B981',
     gkShorts: '#064E3B',
     roster: {
-      gk: { name: 'Ter Stagen', number: 1 },
-      df: { name: 'Puyal', number: 5 },
-      fw: { name: 'Massi', number: 10 }
+      gk: { name: 'J. Lindholm', number: 1 },
+      df: { name: 'G. Ferran', number: 5 },
+      fw: { name: 'E. Solis', number: 10 }
     }
   },
   devils: {
     id: 'devils',
-    name: 'Milan Devils',
-    shortName: 'MIL',
+    name: 'Crimson Forge',
+    shortName: 'CRM',
     badge: '😈',
     rating: 89,
     shirtColor: '#DC2626',
@@ -155,15 +155,15 @@ export const TEAMS = {
     gkColor: '#EAB308',
     gkShorts: '#18181B',
     roster: {
-      gk: { name: 'Deda', number: 1 },
-      df: { name: 'Bareso', number: 6 },
-      fw: { name: 'Keka', number: 22 }
+      gk: { name: 'F. Bellini', number: 1 },
+      df: { name: 'A. Conti', number: 6 },
+      fw: { name: 'L. Valente', number: 22 }
     }
   },
   titans: {
     id: 'titans',
-    name: 'Munich Titans',
-    shortName: 'MUN',
+    name: 'Bavaria Apex',
+    shortName: 'APX',
     badge: '🛡️',
     rating: 93,
     shirtColor: '#B91C1C',
@@ -175,15 +175,15 @@ export const TEAMS = {
     gkColor: '#6366F1',
     gkShorts: '#1E1B4B',
     roster: {
-      gk: { name: 'Neuar', number: 1 },
-      df: { name: 'Lehm', number: 21 },
-      fw: { name: 'Mullor', number: 25 }
+      gk: { name: 'H. Richter', number: 1 },
+      df: { name: 'P. Brandt', number: 21 },
+      fw: { name: 'F. Weber', number: 25 }
     }
   },
   gunners: {
     id: 'gunners',
-    name: 'London Gunners',
-    shortName: 'LON',
+    name: 'Northbridge FC',
+    shortName: 'NBR',
     badge: '🎯',
     rating: 88,
     shirtColor: '#EF4444',
@@ -195,15 +195,15 @@ export const TEAMS = {
     gkColor: '#14B8A6',
     gkShorts: '#134E4A',
     roster: {
-      gk: { name: 'Seamon', number: 1 },
-      df: { name: 'Adems', number: 6 },
-      fw: { name: 'Hanry', number: 14 }
+      gk: { name: 'O. Bennett', number: 1 },
+      df: { name: 'T. Holloway', number: 6 },
+      fw: { name: 'D. Beaumont', number: 14 }
     }
   },
   stars: {
     id: 'stars',
-    name: 'Paris Stars',
-    shortName: 'PAR',
+    name: 'Etoile Metro',
+    shortName: 'ETR',
     badge: '⭐',
     rating: 90,
     shirtColor: '#1E293B',
@@ -215,9 +215,9 @@ export const TEAMS = {
     gkColor: '#F59E0B',
     gkShorts: '#0F172A',
     roster: {
-      gk: { name: 'Donnaromma', number: 99 },
-      df: { name: 'Marquinhas', number: 5 },
-      fw: { name: 'Neymor', number: 11 }
+      gk: { name: 'M. Rossi', number: 99 },
+      df: { name: 'L. Ribeiro', number: 5 },
+      fw: { name: 'R. Duarte', number: 11 }
     }
   }
 };
@@ -238,8 +238,8 @@ export const DIFFICULTIES = {
   easy: {
     id: 'easy',
     label: 'Easy',
-    aiSpeedMult: 0.78,
-    aiAccelMult: 0.72,
+    aiSpeedMult: 0.80,
+    aiAccelMult: 0.74,
     aiPassDelay: 0.62,
     aiShootRange: 215,
     aiShotSpeedMult: 0.85,
@@ -248,9 +248,13 @@ export const DIFFICULTIES = {
     aiTackleCooldownMin: 2.4,
     aiTackleCooldownMax: 3.4,
     aiPressRange: 230,
-    aiGkTrackMult: 0.52,
-    aiGkBoxThreatRange: 115,
+    aiGkTrackMult: 0.38,
+    aiGkBoxThreatRange: 95,
+    aiGkDiveSpeed: 130,
+    aiGkDiveDelay: 0.17,
+    aiGkDiveCooldown: 1.75,
     aiPredictShots: false,
+    aiPredictAccuracy: 0.28,
   },
   normal: {
     id: 'normal',
@@ -265,9 +269,13 @@ export const DIFFICULTIES = {
     aiTackleCooldownMin: 1.7,
     aiTackleCooldownMax: 2.5,
     aiPressRange: 320,
-    aiGkTrackMult: 0.82,
-    aiGkBoxThreatRange: 165,
-    aiPredictShots: false,
+    aiGkTrackMult: 0.58,
+    aiGkBoxThreatRange: 130,
+    aiGkDiveSpeed: 200,
+    aiGkDiveDelay: 0.11,
+    aiGkDiveCooldown: 1.35,
+    aiPredictShots: true,
+    aiPredictAccuracy: 0.62,
   },
   hard: {
     id: 'hard',
@@ -282,9 +290,13 @@ export const DIFFICULTIES = {
     aiTackleCooldownMin: 1.15,
     aiTackleCooldownMax: 1.75,
     aiPressRange: 420,
-    aiGkTrackMult: 1.05,
-    aiGkBoxThreatRange: 195,
+    aiGkTrackMult: 0.74,
+    aiGkBoxThreatRange: 155,
+    aiGkDiveSpeed: 248,
+    aiGkDiveDelay: 0.07,
+    aiGkDiveCooldown: 1.10,
     aiPredictShots: true,
+    aiPredictAccuracy: 0.80,
   },
 };
 

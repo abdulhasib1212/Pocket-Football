@@ -101,6 +101,47 @@ export class Pitch {
       ctx.fillStyle = this.stripeColors[i % 2];
       ctx.fill();
     }
+
+    // Subtle horizontal cross-cut grass sheen & worn goal-mouth turf shading
+    ctx.save();
+    for (let r = 0; r < 6; r += 2) {
+      const y1 = -halfH + (PITCH.HEIGHT / 6) * r;
+      const y2 = y1 + PITCH.HEIGHT / 6;
+      const a = camera.worldToScreen(-halfW, y1, 0);
+      const b = camera.worldToScreen(halfW, y1, 0);
+      const c = camera.worldToScreen(halfW, y2, 0);
+      const d = camera.worldToScreen(-halfW, y2, 0);
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.lineTo(c.x, c.y);
+      ctx.lineTo(d.x, d.y);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.025)';
+      ctx.fill();
+    }
+
+    // Worn keeper box patch in both 6-yard areas
+    [-1, 1].forEach((side) => {
+      const gx = side * halfW;
+      const boxCx = gx - side * 26;
+      const boxPos = camera.worldToScreen(boxCx, 0, 0);
+      ctx.beginPath();
+      ctx.ellipse(boxPos.x, boxPos.y, 28 * camera.zoom, 54 * camera.zoom * 0.72, 0, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(132, 169, 92, 0.14)';
+      ctx.fill();
+    });
+
+    // Subtle stadium floodlight overhead pool & outer perimeter depth vignette
+    const center = camera.worldToScreen(0, 0, 0);
+    const lightR = Math.max(camera.viewportWidth, camera.viewportHeight) * 0.65;
+    const grad = ctx.createRadialGradient(center.x, center.y, lightR * 0.12, center.x, center.y, lightR);
+    grad.addColorStop(0, 'rgba(255, 255, 240, 0.06)');
+    grad.addColorStop(0.65, 'rgba(0, 0, 0, 0)');
+    grad.addColorStop(1, 'rgba(6, 12, 24, 0.22)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, camera.viewportWidth, camera.viewportHeight);
+    ctx.restore();
   }
 
   renderMarkings(ctx, camera, halfW, halfH) {
@@ -326,6 +367,26 @@ export class Pitch {
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
+
+    // Subtle crisp inner mesh grid lines on back & roof nets when zoomed in
+    if (camera.zoom > 0.52) {
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+      ctx.lineWidth = Math.max(0.7, 0.85 * camera.zoom);
+      ctx.beginPath();
+      for (let i = 1; i <= 5; i++) {
+        const t = i / 6;
+        const bx = backTopGround.x + (backBotGround.x - backTopGround.x) * t;
+        const by = backTopGround.y + (backBotGround.y - backTopGround.y) * t;
+        const tx = backTopZ.x + (backBotZ.x - backTopZ.x) * t;
+        const ty = backTopZ.y + (backBotZ.y - backTopZ.y) * t;
+        const fx = postTopZ.x + (postBotZ.x - postTopZ.x) * t;
+        const fy = postTopZ.y + (postBotZ.y - postTopZ.y) * t;
+        ctx.moveTo(bx, by);
+        ctx.lineTo(tx, ty);
+        ctx.lineTo(fx, fy);
+      }
+      ctx.stroke();
+    }
 
     // 2. Goal Stanchions & Ground Frame
     ctx.strokeStyle = 'rgba(200, 210, 225, 0.8)';

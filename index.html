@@ -30,13 +30,13 @@
         <div class="scoreboard" aria-live="polite">
           <div id="homeTeamBadge" class="team-score-badge">
             <span id="homeBadgeIcon">🌊</span>
-            <span id="homeShortName" class="team-shortname">BLU</span>
+            <span id="homeShortName" class="team-shortname">HRB</span>
             <span id="scoreBlue" class="score-digit">0</span>
           </div>
           <span class="score-separator" aria-hidden="true">-</span>
           <div id="awayTeamBadge" class="team-score-badge">
             <span id="scoreRed" class="score-digit">0</span>
-            <span id="awayShortName" class="team-shortname">RED</span>
+            <span id="awayShortName" class="team-shortname">IRN</span>
             <span id="awayBadgeIcon">⚡</span>
           </div>
           <div class="clock-cluster">
@@ -109,9 +109,13 @@
             </div>
 
             <div class="menu-buttons-group">
-              <button id="startQuickMatchBtn" class="menu-action-btn primary-action" type="button">
+              <button id="instantKickoffBtn" class="menu-action-btn primary-action instant-play-btn" type="button">
+                <span class="btn-icon">⚽</span>
+                <span class="btn-label">Instant Kickoff</span>
+              </button>
+              <button id="startQuickMatchBtn" class="menu-action-btn secondary-action" type="button">
                 <span class="btn-icon">⚡</span>
-                <span class="btn-label">Quick Match</span>
+                <span class="btn-label">Match Setup</span>
               </button>
               <button id="startLocal2pBtn" class="menu-action-btn teal-action" type="button">
                 <span class="btn-icon">👥</span>
@@ -122,18 +126,20 @@
                 <span class="btn-label">Tournament Cup</span>
                 <span id="tournamentBadgeIndicator" class="mini-tag hidden">ACTIVE</span>
               </button>
-              <button id="openSettingsBtn" class="menu-action-btn secondary-action" type="button">
-                <span class="btn-icon">🔊</span>
-                <span class="btn-label">Sound &amp; Settings</span>
-              </button>
-              <button id="openHelpBtn" class="menu-action-btn secondary-action" type="button">
-                <span class="btn-icon">🎮</span>
-                <span class="btn-label">How to Play</span>
-              </button>
+              <div class="menu-utility-row">
+                <button id="openSettingsBtn" class="menu-action-btn secondary-action" type="button">
+                  <span class="btn-icon">🔊</span>
+                  <span class="btn-label">Settings</span>
+                </button>
+                <button id="openHelpBtn" class="menu-action-btn secondary-action" type="button">
+                  <span class="btn-icon">🎮</span>
+                  <span class="btn-label">Controls</span>
+                </button>
+              </div>
             </div>
 
             <div class="menu-footer-hint" id="menuControlsHint">
-              <span>Press <kbd class="key-badge">X</kbd> to pass · <kbd class="key-badge">Space</kbd> to shoot or tackle</span>
+              <span><kbd class="key-badge">WASD</kbd> Move · <kbd class="key-badge">Shift</kbd> Sprint · <kbd class="key-badge">X</kbd> Pass · <kbd class="key-badge">Space</kbd> Shoot</span>
             </div>
           </div>
         </div>
@@ -213,7 +219,7 @@
               <!-- Left Team -->
               <div class="pre-match-team" id="preMatchHomeCard">
                 <div class="pre-match-badge" id="preHomeBadge">⛵</div>
-                <h3 class="pre-team-name" id="preHomeName">Blue City</h3>
+                <h3 class="pre-team-name" id="preHomeName">Harbor FC</h3>
                 <div id="preHomeMeta" class="pre-formation-meta">Formation 1-1-1 · Home</div>
                 <div class="lineup-box" id="preHomeLineup">
                   <!-- GK, DF, FW names -->
@@ -229,7 +235,7 @@
               <!-- Right Team -->
               <div class="pre-match-team" id="preMatchAwayCard">
                 <div class="pre-match-badge" id="preAwayBadge">🔱</div>
-                <h3 class="pre-team-name" id="preAwayName">Red United</h3>
+                <h3 class="pre-team-name" id="preAwayName">Ironclad FC</h3>
                 <div id="preAwayMeta" class="pre-formation-meta">Formation 1-1-1 · Away</div>
                 <div class="lineup-box" id="preAwayLineup">
                   <!-- GK, DF, FW names -->
@@ -323,13 +329,13 @@
             <div class="fulltime-score-box">
               <div class="ft-team-side">
                 <div id="htHomeBadge" class="ft-badge">🌊</div>
-                <div id="htHomeName" class="ft-team-name">Blue Waves</div>
+                <div id="htHomeName" class="ft-team-name">Harbor FC</div>
                 <div id="htHomeScore" class="ft-score-num">0</div>
               </div>
               <div class="ft-vs-divider">-</div>
               <div class="ft-team-side">
                 <div id="htAwayScore" class="ft-score-num">0</div>
-                <div id="htAwayName" class="ft-team-name">Red Strikers</div>
+                <div id="htAwayName" class="ft-team-name">Ironclad FC</div>
                 <div id="htAwayBadge" class="ft-badge">⚡</div>
               </div>
             </div>
@@ -358,19 +364,19 @@
             <div class="fulltime-score-box">
               <div class="ft-team-side">
                 <div id="ftHomeBadge" class="ft-badge">⛵</div>
-                <div id="ftHomeName" class="ft-team-name">Blue City</div>
+                <div id="ftHomeName" class="ft-team-name">Harbor FC</div>
                 <div id="ftHomeScore" class="ft-score-num">0</div>
               </div>
               <div class="ft-vs-divider">-</div>
               <div class="ft-team-side">
                 <div id="ftAwayScore" class="ft-score-num">0</div>
-                <div id="ftAwayName" class="ft-team-name">Red United</div>
+                <div id="ftAwayName" class="ft-team-name">Ironclad FC</div>
                 <div id="ftAwayBadge" class="ft-badge">🔱</div>
               </div>
             </div>
 
             <div id="fullTimeOutcomeMsg" class="fulltime-outcome-banner">
-              BLUE CITY VICTORIOUS!
+              HARBOR FC VICTORIOUS!
             </div>
 
             <div id="penaltyShootoutNote" class="penalty-shootout-note hidden">
@@ -422,10 +428,10 @@
 
               <!-- Player Details -->
               <div class="mvp-player-info">
-                <h2 id="mvpPlayerName" class="mvp-player-name">Haalond</h2>
+                <h2 id="mvpPlayerName" class="mvp-player-name">T. Halvard</h2>
                 <div class="mvp-club-row">
                   <span id="mvpClubBadge" class="mvp-club-badge">⛵</span>
-                  <span id="mvpClubName" class="mvp-club-name">Blue City</span>
+                  <span id="mvpClubName" class="mvp-club-name">Harbor FC</span>
                 </div>
               </div>
 
@@ -479,7 +485,7 @@
             <div class="champion-trophy-glow" aria-hidden="true">🏆</div>
             <h1 class="champion-title">TOURNAMENT CHAMPIONS</h1>
             <div id="championTeamBanner" class="champion-team-banner">
-              BLUE CITY LIFT THE CUP
+              HARBOR FC LIFT THE CUP
             </div>
             <p class="champion-desc">
               You have conquered the Pocket Football League knockout championship.
@@ -601,9 +607,16 @@
 
                 <div class="control-card">
                   <div class="control-keys">
+                    <span class="key-badge">Shift</span>
+                  </div>
+                  <div class="control-desc">Hold while moving to <strong>Sprint</strong> for faster breaks and recovery runs.</div>
+                </div>
+
+                <div class="control-card">
+                  <div class="control-keys">
                     <span class="key-badge">X</span> <span class="key-sep">/</span> <span class="key-badge">K</span>
                   </div>
-                  <div class="control-desc">Ground Pass to the highlighted teammate with automatic receiver switch (<strong>X</strong> for P1, <strong>K</strong> for P2).</div>
+                  <div class="control-desc">Tap for a crisp ground pass, or hold longer for a lofted pass to your highlighted teammate (<strong>X</strong> for P1, <strong>K</strong> for P2).</div>
                 </div>
 
                 <div class="control-card">
@@ -641,6 +654,8 @@
         <div id="arcadeFooterText">
           <span>Controls: </span>
           <span class="key-badge">WASD</span> Move
+          <span class="sep">·</span>
+          <span class="key-badge">Shift</span> Sprint
           <span class="sep">·</span>
           <span class="key-badge">X</span> Pass
           <span class="sep">·</span>

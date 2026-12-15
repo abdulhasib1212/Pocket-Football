@@ -5,7 +5,7 @@
 import { PHYSICS } from './constants.js';
 
 export class PhysicsSystem {
-  static resolveCollisions(players, ball, audio) {
+  static resolveCollisions(players, ball, audio, hooks = null) {
     // 1. Player-to-Player Collisions
     for (let i = 0; i < players.length; i++) {
       for (let j = i + 1; j < players.length; j++) {
@@ -16,7 +16,7 @@ export class PhysicsSystem {
     // 2. Player-to-Ball Contact, Sticky Dribbling & Tackling
     if (ball) {
       for (const player of players) {
-        this.resolvePlayerBall(player, ball, audio);
+        this.resolvePlayerBall(player, ball, audio, hooks);
       }
     }
   }
@@ -52,7 +52,7 @@ export class PhysicsSystem {
     }
   }
 
-  static resolvePlayerBall(player, ball, audio) {
+  static resolvePlayerBall(player, ball, audio, hooks = null) {
     if (!ball || ball.hasScoredInNet) return;
 
     // During protected kickoff / goal-kick restarts, opponents cannot steal or intercept the ball
@@ -63,7 +63,9 @@ export class PhysicsSystem {
     const dx = ball.x - player.x;
     const dy = ball.y - player.y;
     const dist = Math.hypot(dx, dy);
-    const contactDist = player.radius + ball.radius + 6;
+    const diveReach = player.role === 'GK' && player.isDiving ? 3 : 0;
+    const contactPad = player.role === 'GK' ? 0 : 6;
+    const contactDist = player.radius + ball.radius + contactPad + diveReach;
 
     // 1. If ball is already carried by another player:
     if (ball.carrier && ball.carrier !== player) {
@@ -102,6 +104,9 @@ export class PhysicsSystem {
             player.stats.tackles = (player.stats.tackles || 0) + 1;
           }
 
+          if (hooks?.onTackle) {
+            hooks.onTackle(player, victim, ball);
+          }
           if (audio) {
             audio.playTackle();
             if (audio.playCrowdCheer) audio.playCrowdCheer(0.45);
@@ -111,8 +116,8 @@ export class PhysicsSystem {
       return;
     }
 
-    // 2. Loose ball pickup / GK save: take sticky possession when in contact
-    const maxCatchZ = player.role === 'GK' ? 44 : 26;
+    // 2. Loose ball pickup / GK diving save or parry
+    const maxCatchZ = player.role === 'GK' ? (player.isDiving ? 54 : 46) : 26;
     if (!ball.carrier && ball.z <= maxCatchZ && dist <= contactDist && !player.isStumbled && player.kickCooldown <= 0) {
       if (ball.isRestartProtected) return;
       if (ball.pendingPassFrom) {
@@ -135,10 +140,41 @@ export class PhysicsSystem {
       } else if (ball.lastPassInfo && ball.lastPassInfo.team !== player.team) {
         ball.lastPassInfo = null;
       }
-      const wasShotSave = player.role === 'GK' && !!ball.shotAtGoalTeam;
+
+      const incomingSpeed = Math.hypot(ball.vx, ball.vy);
+      const wasShotSave = player.role === 'GK' && (!!ball.shotAtGoalTeam || incomingSpeed > 320);
+
+      // High-velocity rocket shots trigger a dramatic GK parry/deflection instead of an instant magnet catch
+      if (wasShotSave && incomingSpeed > 520 && player.isDiving) {
+        const teamConfig = player.teamConfig;
+        const outX = teamConfig?.direction || (player.team === 'blue' ? 1 : -1);
+        const sideY = player.diveDirY || (ball.y >= 0 ? 1 : -1);
+        ball.carrier = null;
+        ball.shotAtGoalTeam = null;
+        ball.curveSpin = 0;
+        ball.inGoalSide = null;
+        ball.vx = outX * (210 + Math.random() * 60);
+        ball.vy = sideY * (190 + Math.random() * 80);
+        ball.vz = 68;
+        ball.lastKickedBy = player;
+        player.kickCooldown = 0.24;
+        if (hooks?.onGkSave) {
+          hooks.onGkSave(player, ball, true);
+        }
+        if (audio) {
+          audio.playKick(0.75);
+          if (audio.playCrowdCheer) audio.playCrowdCheer(0.85);
+        }
+        return;
+      }
+
       ball.shotAtGoalTeam = null;
+      ball.inGoalSide = null;
       ball.carrier = player;
       ball.lastKickedBy = player;
+      if (wasShotSave && hooks?.onGkSave) {
+        hooks.onGkSave(player, ball, false);
+      }
       if (audio) {
         audio.playTap();
         if (wasShotSave && audio.playCrowdCheer) {

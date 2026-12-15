@@ -507,7 +507,19 @@
   border-color: rgba(255, 255, 255, 0.24);
 }
 
-.mini-tag {
+.menu-action-btn.instant-play-btn {
+  box-shadow: 0 8px 22px rgba(37, 99, 235, 0.42);
+}
+
+.menu-utility-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.6rem;
+  width: 100%;
+}
+
+.mini-tag,
+.quick-tag {
   position: absolute;
   right: 0.9rem;
   background-color: #0f172a;
@@ -518,6 +530,12 @@
   border-radius: 4px;
   font-weight: 800;
   letter-spacing: 0.05em;
+}
+
+.quick-tag {
+  background-color: rgba(15, 23, 42, 0.85);
+  color: #38bdf8;
+  border-color: rgba(56, 189, 248, 0.5);
 }
 
 .menu-footer-hint {
@@ -1930,8 +1948,12 @@ body.touch-hud-active .arcade-footer {
     gap: 0.5rem;
     border-radius: 8px;
   }
-  .menu-action-btn.gold-action {
+  .menu-action-btn.instant-play-btn {
     grid-column: 1 / -1;
+  }
+  .menu-utility-row {
+    grid-column: 1 / -1;
+    gap: 0.45rem;
   }
   .menu-action-btn .btn-icon {
     font-size: 1.08rem;

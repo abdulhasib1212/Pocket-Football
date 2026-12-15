@@ -128,8 +128,10 @@ export class InputManager {
 
     this._onWindowKeyDown = (e) => handleKey(e, true);
     this._onWindowKeyUp = (e) => handleKey(e, false);
+    this._onWindowBlur = () => this.clearActiveInputs();
     window.addEventListener('keydown', this._onWindowKeyDown);
     window.addEventListener('keyup', this._onWindowKeyUp);
+    window.addEventListener('blur', this._onWindowBlur);
 
     if (this.canvas) {
       this.canvas.setAttribute('tabindex', '0');
@@ -205,6 +207,19 @@ export class InputManager {
     if (this._onWindowKeyUp) {
       window.removeEventListener('keyup', this._onWindowKeyUp);
     }
+    if (this._onWindowBlur) {
+      window.removeEventListener('blur', this._onWindowBlur);
+    }
+  }
+
+  isSprintHeld(slot = 'p1') {
+    if (this.localMultiplayer) {
+      if (slot === 'p2') {
+        return !!(this.keys['ShiftRight'] || this.keys['Slash']);
+      }
+      return !!(this.keys['ShiftLeft'] || this.keys['Shift']);
+    }
+    return !!(this.keys['ShiftLeft'] || this.keys['ShiftRight'] || this.keys['Shift']);
   }
 
   getWasdVector() {

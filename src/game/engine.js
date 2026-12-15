@@ -11,6 +11,7 @@ import { Player } from './player.js';
 import { PhysicsSystem } from './physics.js';
 import { InputManager } from './input.js';
 import { AudioManager } from './audio.js';
+import { VfxManager } from './vfx.js';
 
 export class GameEngine {
   constructor(canvas, uiHooks = {}, options = {}) {
@@ -48,6 +49,7 @@ export class GameEngine {
     this.camera = new Camera(canvas);
     this.pitch = new Pitch();
     this.ball = new Ball();
+    this.vfx = new VfxManager();
     this.input = new InputManager(canvas, this.isLocalMultiplayer);
 
     // Team Setup
@@ -85,15 +87,23 @@ export class GameEngine {
     this.touchHudActive = false;
     this.possessionTime = { blue: 0, red: 0 };
 
-    // Presentation States
+    // Presentation & Feel States
     this.isKickoff = true;
-    this.kickoffTimer = 1.8; // 1.8s pre-kickoff ready countdown
+    this.kickoffTimer = 0.95; // Snappy pre-kickoff ready countdown
     this.kickoffTeam = 'blue';
     this.restartProtection = null;
     this.goalCelebrationTimer = 0;
+    this.hitStopTimer = 0;
     this.scoringTeam = null;
     this.lastScorer = null;
     this.lastAssister = null;
+    this.onboardingHint = {
+      active: !this.isMenuIdle,
+      timer: 9.5,
+      maxTimer: 9.5,
+      hasMoved: false,
+      hasActed: false,
+    };
 
     // Shooting & Passing Power Bar State (P1 + P2)
     this.shotCharge = 0;
@@ -123,15 +133,15 @@ export class GameEngine {
 
   setupPlayers() {
     const homeRoster = this.homeTeam.roster || {
-      gk: { name: 'Casillas', number: 1 },
-      df: { name: 'Maldini', number: 4 },
-      fw: { name: 'Messi', number: 10 }
+      gk: { name: 'L. Corvus', number: 31 },
+      df: { name: 'M. Vermeer', number: 4 },
+      fw: { name: 'T. Halvard', number: 9 }
     };
 
     const awayRoster = this.awayTeam.roster || {
-      gk: { name: 'Buffon', number: 1 },
-      df: { name: 'Nesta', number: 3 },
-      fw: { name: 'Ronaldo', number: 9 }
+      gk: { name: 'D. Vega', number: 1 },
+      df: { name: 'B. Sterling', number: 5 },
+      fw: { name: 'R. Tavares', number: 7 }
     };
 
     this.players = [
@@ -380,6 +390,8 @@ export class GameEngine {
 
   resetPositions(isNewKickoff = true) {
     this.clearRestartProtection();
+    this.vfx.clear();
+    this.hitStopTimer = 0;
     this.ball.reset(0, 0, 0);
     this.players.forEach((p) => p.reset());
     this.lastAssister = null;
@@ -399,7 +411,7 @@ export class GameEngine {
 
     if (isNewKickoff) {
       this.isKickoff = true;
-      this.kickoffTimer = 1.2;
+      this.kickoffTimer = 0.95;
       this.ball.isRestartProtected = true;
     } else {
       this.activateKickoffProtection(kickoffTaker);
@@ -530,6 +542,17 @@ export class GameEngine {
     }
     this.audio.playWhistle();
 
+    const teamInfo = scoringTeamId === 'blue' ? this.homeTeam : this.awayTeam;
+    const goalCenterX = scoringTeamId === 'blue' ? PITCH.WIDTH / 2 : -PITCH.WIDTH / 2;
+    this.vfx.emitGoalCelebration(
+      goalCenterX,
+      this.ball.y * 0.4,
+      teamInfo?.shirtColor || '#38BDF8',
+      teamInfo?.accentColor || '#FACC15'
+    );
+    this.camera.triggerShake(8.0, 0.32);
+    this.hitStopTimer = 0.06;
+
     if (this.uiHooks.onScoreChanged) {
       this.uiHooks.onScoreChanged(this.score, scoringTeamId, scorer, assister);
     }
@@ -577,6 +600,8 @@ export class GameEngine {
   handleGoalKick(defendingTeam, wasMissedShot = false) {
     if (this.goalCelebrationTimer > 0 || this.isFullTime) return;
     this.clearRestartProtection();
+    this.vfx.clear();
+    this.hitStopTimer = 0;
     this.isChargingShot = false;
     this.shotCharge = 0;
     this.isChargingPass = false;
@@ -610,6 +635,9 @@ export class GameEngine {
       gk.kickCooldown = 0;
       gk.isTackling = false;
       gk.tackleTimer = 0;
+      gk.isDiving = false;
+      gk.diveTimer = 0;
+      gk.diveCooldown = 0;
       gk.possessionTimer = 0;
       gk.aiRestartTimer = isHumanKick ? 0 : (this.isMenuIdle ? 0.2 : 0.48);
       this.ball.carrier = gk;
@@ -833,12 +861,37 @@ export class GameEngine {
   }
 
   update(dt) {
-    // 0. Kick-off countdown
+    // Hit-stop micro-freeze on heavy strikes, woodwork, saves, and goals
+    if (this.hitStopTimer > 0) {
+      this.hitStopTimer -= dt;
+      this.vfx.update(dt);
+      this.camera.updateShake(dt);
+      this.pitch.update(dt, {
+        dangerNorm: 0.9,
+        isGoalCelebration: this.goalCelebrationTimer > 0,
+        scoringTeam: this.scoringTeam,
+        isTournamentFinal: this.isTournamentFinal,
+      });
+      return;
+    }
+
+    // 0. Kick-off countdown (supports instant tap/move skip after 0.25s)
     if (this.isKickoff) {
       this.ball.isRestartProtected = true;
       this.kickoffTimer -= dt;
-      if (this.kickoffTimer <= 0) {
+      const earlyInput = !this.isMenuIdle && this.kickoffTimer < 0.70 && (
+        Math.hypot(this.input.getMovementVector('p1').x, this.input.getMovementVector('p1').y) > 0.25 ||
+        this.input.isKickHeld('p1') ||
+        this.input.isPassHeld('p1') ||
+        (this.isLocalMultiplayer && (
+          Math.hypot(this.input.getMovementVector('p2').x, this.input.getMovementVector('p2').y) > 0.25 ||
+          this.input.isKickHeld('p2') ||
+          this.input.isPassHeld('p2')
+        ))
+      );
+      if (this.kickoffTimer <= 0 || earlyInput) {
         this.isKickoff = false;
+        this.kickoffTimer = 0;
         this.activateKickoffProtection();
         this.audio.playWhistle();
       }
@@ -867,12 +920,36 @@ export class GameEngine {
 
     const controlled = this.getControlledPlayer('p1');
     const controlledP2 = this.isLocalMultiplayer ? this.getControlledPlayer('p2') : null;
-    const moveDir = (!this.isKickoff && !this.isFullTime && !this.isMenuIdle)
-      ? this.input.getMovementVector('p1')
-      : { x: 0, y: 0 };
-    const moveDirP2 = (!this.isKickoff && !this.isFullTime && !this.isMenuIdle && this.isLocalMultiplayer)
-      ? this.input.getMovementVector('p2')
-      : { x: 0, y: 0 };
+    const rawMoveP1 = !this.isMenuIdle ? this.input.getMovementVector('p1') : { x: 0, y: 0 };
+    const rawMoveP2 = (!this.isMenuIdle && this.isLocalMultiplayer) ? this.input.getMovementVector('p2') : { x: 0, y: 0 };
+    const moveDir = (!this.isKickoff && !this.isFullTime && !this.isMenuIdle) ? rawMoveP1 : { x: 0, y: 0 };
+    const moveDirP2 = (!this.isKickoff && !this.isFullTime && !this.isMenuIdle && this.isLocalMultiplayer) ? rawMoveP2 : { x: 0, y: 0 };
+
+    // First-10s non-intrusive on-pitch onboarding hint auto-fade tracking
+    if (this.onboardingHint && this.onboardingHint.active && !this.isMenuIdle) {
+      if (Math.hypot(rawMoveP1.x, rawMoveP1.y) > 0.2 || Math.hypot(rawMoveP2.x, rawMoveP2.y) > 0.2) {
+        this.onboardingHint.hasMoved = true;
+      }
+      if (
+        this.input.isSprintHeld('p1') ||
+        this.input.isSprintHeld('p2') ||
+        this.isChargingShot ||
+        this.isChargingPass ||
+        this.p2IsChargingShot ||
+        this.p2IsChargingPass
+      ) {
+        this.onboardingHint.hasActed = true;
+      }
+      if (this.onboardingHint.hasMoved && this.onboardingHint.hasActed) {
+        this.onboardingHint.timer = Math.min(this.onboardingHint.timer, 1.35);
+      }
+      if (!this.isKickoff) {
+        this.onboardingHint.timer -= dt;
+      }
+      if (this.onboardingHint.timer <= 0) {
+        this.onboardingHint.active = false;
+      }
+    }
 
     if (!this.isKickoff && !this.isFullTime && !this.isMenuIdle) {
       if (controlled) {
@@ -1032,19 +1109,30 @@ export class GameEngine {
     const effectiveMoveP2 = this.isKickoff ? { x: 0, y: 0 } : moveDirP2;
     this.players.forEach((player) => {
       let playerInput = null;
+      let playerSprint = false;
       if (!this.isMenuIdle) {
         if (player.controlledBy === 'p1' || (!this.isLocalMultiplayer && player.isControlled)) {
           playerInput = effectiveMoveP1;
+          playerSprint = !this.isKickoff && this.input.isSprintHeld('p1');
         } else if (this.isLocalMultiplayer && player.controlledBy === 'p2') {
           playerInput = effectiveMoveP2;
+          playerSprint = !this.isKickoff && this.input.isSprintHeld('p2');
         }
       }
       player.update(
         dt,
         playerInput,
         this.isKickoff ? null : this.ball,
-        this.players
+        this.players,
+        { isSprinting: playerSprint }
       );
+      if (player.isSprinting && Math.hypot(player.vx, player.vy) > 250) {
+        player.sprintDustTimer -= dt;
+        if (player.sprintDustTimer <= 0) {
+          player.sprintDustTimer = 0.075;
+          this.vfx.emitSprintDust(player.x, player.y, player.facingAngle);
+        }
+      }
     });
 
     // Enforce restart exclusion & possession protection before ball & collision resolution
@@ -1052,21 +1140,43 @@ export class GameEngine {
       this.enforceRestartProtection(dt);
     }
 
-    // 3. Update football
+    // 3. Update football + impact/bounce/woodwork VFX & camera shake
     if (!this.isKickoff) {
       this.ball.update(
         dt,
         (scoringTeam) => this.handleGoal(scoringTeam),
         (defendingTeam, wasMissedShot) => this.handleGoalKick(defendingTeam, wasMissedShot),
-        this.audio
+        this.audio,
+        {
+          onBounce: (x, y, intensity) => {
+            this.vfx.emitBounce(x, y, intensity);
+          },
+          onWoodwork: (x, y) => {
+            this.vfx.emitWoodwork(x, y);
+            this.camera.triggerShake(6.5, 0.22);
+            this.hitStopTimer = 0.055;
+          }
+        }
       );
 
-      // 4. Resolve physics & collisions
-      PhysicsSystem.resolveCollisions(this.players, this.ball, this.audio);
+      // 4. Resolve physics & collisions + tackle/save VFX
+      PhysicsSystem.resolveCollisions(this.players, this.ball, this.audio, {
+        onTackle: (x, y) => {
+          this.vfx.emitTackle(x, y);
+          this.camera.triggerShake(3.2, 0.12);
+        },
+        onGkSave: (x, y, teamColor) => {
+          this.vfx.emitSave(x, y, teamColor);
+          this.camera.triggerShake(4.5, 0.16);
+          this.hitStopTimer = 0.035;
+        }
+      });
     }
 
-    // 5. Update 2.5D camera smoothly tracking action (frames both P1 & P2 in Local 2P)
+    // 5. Update VFX particles & 2.5D camera (frames both P1 & P2 in Local 2P + screen shake)
+    this.vfx.update(dt);
     this.camera.update(controlled, this.ball, dt, controlledP2);
+    this.camera.updateShake(dt);
 
     // 6. Auto-Switch to closest teammate / GK on incoming shots
     if (!this.isKickoff && !this.isFullTime && !this.isMenuIdle) {
@@ -1147,6 +1257,12 @@ export class GameEngine {
         );
         if (success) {
           this.audio.playShoot(effectiveCharge);
+          if (this.onboardingHint) this.onboardingHint.hasActed = true;
+          this.vfx.emitKick(this.ball.x, this.ball.y, shotDir.x, shotDir.y, true);
+          if (effectiveCharge >= 0.78) {
+            this.camera.triggerShake(4.2, 0.14);
+            this.hitStopTimer = 0.032;
+          }
         }
         setShotCharging(false);
         setShotCharge(0);
@@ -1156,13 +1272,17 @@ export class GameEngine {
       setShotCharge(0);
       if (this.input.consumeKick(slot)) {
         const success = player.performTackle(this.ball, this.players, this.audio);
-        if (!success) {
+        if (this.onboardingHint) this.onboardingHint.hasActed = true;
+        if (success) {
+          this.vfx.emitTackle(this.ball.x, this.ball.y);
+          this.camera.triggerShake(3.2, 0.12);
+        } else {
           this.audio.playTackle();
         }
       }
     }
 
-    // --- SNAPPY PASSING ---
+    // --- SNAPPY GROUND & LOFTED PASSING ---
     if (hasBall) {
       if (this.input.isPassHeld(slot)) {
         setPassCharging(true);
@@ -1173,12 +1293,18 @@ export class GameEngine {
         const minPass = 290;
         const maxPass = 540;
         const power = minPass + effectivePassCharge * (maxPass - minPass);
+        const loftVz = effectivePassCharge >= 0.68 ? 115 : 0;
 
         const passTarget = player.findBestPassTarget(this.players, moveDir);
         if (passTarget) {
-          const passed = player.performPass(this.ball, passTarget, power);
+          const passed = player.performPass(this.ball, passTarget, power, loftVz);
           if (passed) {
             this.audio.playPass();
+            if (this.onboardingHint) this.onboardingHint.hasActed = true;
+            const pdx = passTarget.x - player.x;
+            const pdy = passTarget.y - player.y;
+            const plen = Math.hypot(pdx, pdy) || 1;
+            this.vfx.emitKick(this.ball.x, this.ball.y, pdx / plen, pdy / plen, false);
             if (passTarget.role !== 'GK') {
               this.setControlledForSlot(slot, passTarget, true);
             }
@@ -1316,7 +1442,8 @@ export class GameEngine {
       ctx.fillStyle = isP2 ? '#22D3EE' : '#2DD4BF';
       ctx.font = `bold ${Math.round(8.5 * this.camera.zoom)}px 'Trebuchet MS', sans-serif`;
       ctx.textAlign = 'center';
-      ctx.fillText(isP2 ? 'PASS [K]' : 'PASS [X]', tPos.x, tPos.y + 15 * this.camera.zoom);
+      const passLabel = this.touchHudActive ? 'PASS' : (isP2 ? 'PASS [K]' : 'PASS [X]');
+      ctx.fillText(passLabel, tPos.x, tPos.y + 15 * this.camera.zoom);
     }
     ctx.restore();
   }
@@ -1399,6 +1526,11 @@ export class GameEngine {
       entity.render(ctx, this.camera);
     });
 
+    // 2.1 Render Dynamic Turf Dust, Kick Sparks & Confetti Particles
+    if (this.vfx) {
+      this.vfx.render(ctx, this.camera);
+    }
+
     // 2A. Foreground Stadium Stand & Elevated Floodlight Halos (in front of bottom apron)
     if (this.pitch.renderForeground) {
       this.pitch.renderForeground(ctx, this.camera);
@@ -1435,6 +1567,11 @@ export class GameEngine {
     // 6. Render Goal Celebration Splash (if just scored)
     if (this.goalCelebrationTimer > 0 && !this.isMenuIdle) {
       this.renderGoalBanner(ctx, width, height);
+    }
+
+    // 6B. Render Non-Intrusive First-10s On-Pitch Control Hint
+    if (this.onboardingHint?.active && !this.isMenuIdle && !this.isFullTime && !this.isHalfTime && this.goalCelebrationTimer <= 0) {
+      this.renderOnboardingHint(ctx, width, height);
     }
 
     // 7. Render Mini Tactical Radar (Bottom Right)
@@ -1494,7 +1631,7 @@ export class GameEngine {
     }
 
     // Safe target range inside the goal posts (halfGoalW = 95, keep inside woodwork)
-    const maxCornerY = PITCH.GOAL_WIDTH * 0.5 - 21; // ~74 units inside posts
+    const maxCornerY = PITCH.GOAL_WIDTH * 0.5 - 14; // ~81 units inside posts
     let targetY = 0;
 
     if (hasMoveInput && Math.abs(moveDir.y) > 0.15) {
@@ -1677,23 +1814,74 @@ export class GameEngine {
     ctx.restore();
   }
 
+  renderOnboardingHint(ctx, width, height) {
+    if (!this.onboardingHint || !this.onboardingHint.active) return;
+    const t = this.onboardingHint.timer;
+    const alpha = t < 0.9 ? Math.max(0, t / 0.9) : 1;
+    if (alpha <= 0.02) return;
+
+    const hintText = this.touchHudActive
+      ? 'Drag Left Stick to Move · Tap Pass (Hold to Loft) · Hold Shoot / Tackle'
+      : this.isLocalMultiplayer
+        ? 'P1: WASD + X Pass + Space Shoot  |  P2: Arrows + K Pass + J Shoot'
+        : 'WASD / Arrows Move · Shift Sprint · X Pass (Hold Loft) · Space Shoot / Tackle · Q Switch';
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    const compact = width < 640;
+    const fontSize = compact ? 11 : 12;
+    ctx.font = `700 ${fontSize}px 'Plus Jakarta Sans', 'Trebuchet MS', sans-serif`;
+    const textW = ctx.measureText(hintText).width;
+    const maxPillW = this.touchHudActive ? width - 24 : Math.max(220, width - 320);
+    const pillW = Math.min(maxPillW, textW + 28);
+    const pillH = compact ? 28 : 30;
+    const px = Math.round((width - pillW) / 2);
+
+    let py;
+    if (this.touchHudActive) {
+      // Portrait mobile has top-right radar (y: 8..64); landscape mobile has bottom-center radar
+      py = width < 540 ? 70 : 14;
+    } else {
+      py = Math.round(height - pillH - 22);
+    }
+
+    ctx.fillStyle = 'rgba(11, 17, 32, 0.8)';
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(px, py, pillW, pillH, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#F8FAFC';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(hintText, width / 2, py + pillH / 2 + 0.5, pillW - 14);
+    ctx.restore();
+  }
+
   renderGoalBanner(ctx, width, height) {
     ctx.save();
+    const elapsed = Math.max(0, 2.8 - this.goalCelebrationTimer);
+    const enterEase = Math.min(1, elapsed / 0.2);
+    const easeOut = 1 - Math.pow(1 - enterEase, 3);
+    const slideY = (1 - easeOut) * -18;
     const cx = width / 2;
-    const cy = height / 2 - 25;
+    const cy = height / 2 - 25 + slideY;
 
+    ctx.globalAlpha = easeOut;
     const scoringTeamInfo = this.scoringTeam === 'blue' ? this.homeTeam : this.awayTeam;
     const teamColor = scoringTeamInfo.accentColor || scoringTeamInfo.shirtColor || (this.scoringTeam === 'blue' ? '#38BDF8' : '#F87171');
     const teamName = scoringTeamInfo.name.toUpperCase();
     const scorerName = this.lastScorer ? `${this.lastScorer.name.toUpperCase()} (#${this.lastScorer.number})` : 'GOAL!';
     const hasAssist = !!(this.lastAssister && this.lastAssister !== this.lastScorer);
 
-    const cardW = Math.min(width * 0.9, 560);
-    const cardH = hasAssist ? 136 : 120;
+    const cardW = Math.min(width * 0.9, 540);
+    const cardH = hasAssist ? 132 : 116;
     const rx = cx - cardW / 2;
     const ry = cy - cardH / 2;
 
-    ctx.fillStyle = 'rgba(11, 17, 32, 0.92)';
+    ctx.fillStyle = 'rgba(11, 17, 32, 0.9)';
     ctx.strokeStyle = teamColor;
     ctx.lineWidth = 3;
     ctx.beginPath();
@@ -1722,21 +1910,21 @@ export class GameEngine {
     ctx.textAlign = 'center';
 
     ctx.fillStyle = '#FACC15';
-    ctx.font = "800 26px 'Trebuchet MS', sans-serif";
-    ctx.fillText(scorerName, cx, ry + 62);
+    ctx.font = "800 25px 'Trebuchet MS', sans-serif";
+    ctx.fillText(scorerName, cx, ry + 61);
 
     if (hasAssist) {
       ctx.fillStyle = '#38BDF8';
       ctx.font = "700 13px 'Trebuchet MS', sans-serif";
-      ctx.fillText(`ASSIST: ${this.lastAssister.name.toUpperCase()} (#${this.lastAssister.number})`, cx, ry + 86);
+      ctx.fillText(`ASSIST: ${this.lastAssister.name.toUpperCase()} (#${this.lastAssister.number})`, cx, ry + 84);
     }
 
     ctx.font = "700 16px 'Trebuchet MS', sans-serif";
     ctx.fillStyle = '#FFFFFF';
     ctx.fillText(
-      `${this.homeTeam.shortName || 'BLU'} ${this.score.blue}  -  ${this.score.red} ${this.awayTeam.shortName || 'RED'}`,
+      `${this.homeTeam.shortName || 'HRB'} ${this.score.blue}  -  ${this.score.red} ${this.awayTeam.shortName || 'IRN'}`,
       cx,
-      ry + (hasAssist ? 112 : 96)
+      ry + (hasAssist ? 108 : 94)
     );
 
     ctx.restore();

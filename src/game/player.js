@@ -47,6 +47,16 @@ export class Player {
     this.aiTackleDelay = 0;
     this.aiRestartTimer = 0;
 
+    // Sprint & Diving states
+    this.isSprinting = false;
+    this.sprintDustTimer = 0;
+    this.isDiving = false;
+    this.diveTimer = 0;
+    this.diveCooldown = 0;
+    this.diveReactionTimer = 0;
+    this.diveDirY = 0;
+    this.diveDirX = 0;
+
     // Match Performance Stats (tracked for Match MVP award)
     this.stats = {
       goals: 0,
@@ -80,14 +90,29 @@ export class Player {
     this.isStumbled = false;
     this.stumbleTimer = 0;
     this.possessionTimer = 0;
+    this.isSprinting = false;
+    this.sprintDustTimer = 0;
+    this.isDiving = false;
+    this.diveTimer = 0;
+    this.diveCooldown = 0;
+    this.diveReactionTimer = 0;
+    this.diveDirY = 0;
+    this.diveDirX = 0;
   }
 
-  update(dt, inputDir, ball, allPlayers) {
+  update(dt, inputDir, ball, allPlayers, options = {}) {
     this.idleBreathing += dt * 3;
     if (this.kickCooldown > 0) this.kickCooldown -= dt;
     if (this.tackleCooldown > 0) this.tackleCooldown -= dt;
     if (this.aiTackleCooldown > 0) this.aiTackleCooldown -= dt;
     if (this.aiRestartTimer > 0) this.aiRestartTimer -= dt;
+    if (this.diveCooldown > 0) this.diveCooldown -= dt;
+    if (this.diveTimer > 0) {
+      this.diveTimer -= dt;
+      if (this.diveTimer <= 0) {
+        this.isDiving = false;
+      }
+    }
     if (this.kickAnimTimer > 0) {
       this.kickAnimTimer -= dt;
       if (this.kickAnimTimer <= 0) this.isKicking = false;
@@ -105,9 +130,18 @@ export class Player {
       }
     }
 
-    if (this.isControlled && inputDir) {
+    this.isSprinting = false;
+    if (this.isDiving) {
+      // Airborne/turf lateral GK dive deceleration; ease down once aligned with target shot line
+      this.vx *= Math.pow(0.08, dt);
+      if (this.diveTargetY !== undefined && Math.sign(this.diveTargetY - this.y) !== this.diveDirY) {
+        this.vy *= Math.pow(0.01, dt);
+      } else {
+        this.vy *= Math.pow(0.28, dt);
+      }
+    } else if (this.isControlled && inputDir) {
       // 1. Human Player Control
-      this.handleInput(dt, inputDir);
+      this.handleInput(dt, inputDir, ball, !!options.isSprinting);
     } else {
       // 2. Cooperative teammate/opponent AI with high pass urgency
       this.handleAI(dt, ball, allPlayers);
@@ -119,9 +153,11 @@ export class Player {
 
     // Running animation cycle
     const speed = Math.hypot(this.vx, this.vy);
-    if (speed > 10) {
+    if (!this.isDiving && speed > 10) {
       this.stridePhase += speed * dt * 0.045;
       this.facingAngle = Math.atan2(this.vy, this.vx);
+    } else if (this.isDiving && ball) {
+      this.facingAngle = Math.atan2(ball.y - this.y, ball.x - this.x);
     }
 
     // Boundary constraints (stay within pitch boundaries)
@@ -131,21 +167,34 @@ export class Player {
     this.y = Math.max(-halfH, Math.min(halfH, this.y));
   }
 
-  handleInput(dt, inputDir) {
+  handleInput(dt, inputDir, ball = null, isSprinting = false) {
     const len = Math.hypot(inputDir.x, inputDir.y);
     if (len > 0.05) {
       const dirX = inputDir.x / len;
       const dirY = inputDir.y / len;
+      const hasBall = ball && ball.carrier === this;
+      const speedMult = isSprinting ? (hasBall ? 1.18 : 1.26) : 1.0;
+      this.isSprinting = !!isSprinting;
 
-      const targetVx = dirX * this.maxSpeed;
-      const targetVy = dirY * this.maxSpeed;
+      const maxV = this.maxSpeed * speedMult;
+      const targetVx = dirX * maxV;
+      const targetVy = dirY * maxV;
 
-      const accel = PHYSICS.PLAYER_ACCEL * dt;
-      this.vx += (targetVx - this.vx) * Math.min(1, accel / this.maxSpeed);
-      this.vy += (targetVy - this.vy) * Math.min(1, accel / this.maxSpeed);
+      // Crisp pivot turning when reversing or cutting sharply
+      const curSpeed = Math.hypot(this.vx, this.vy);
+      let pivotBoost = 1.0;
+      if (curSpeed > 25) {
+        const dot = (this.vx / curSpeed) * dirX + (this.vy / curSpeed) * dirY;
+        if (dot < 0.35) pivotBoost = 1.75;
+      }
+
+      const accel = PHYSICS.PLAYER_ACCEL * dt * pivotBoost * (isSprinting ? 1.15 : 1.0);
+      const blend = Math.min(1, accel / Math.max(1, maxV));
+      this.vx += (targetVx - this.vx) * blend;
+      this.vy += (targetVy - this.vy) * blend;
     } else {
       // Smooth deceleration
-      const friction = Math.pow(0.005, dt);
+      const friction = Math.pow(0.0035, dt);
       this.vx *= friction;
       this.vy *= friction;
       if (Math.hypot(this.vx, this.vy) < 4) {
@@ -361,12 +410,17 @@ export class Player {
             }
           } else {
             this.aiTackleDelay = 0;
-            const goalX = teamConfig.ownGoalX + (isAttackingRight ? 35 : -35);
-            targetX = goalX;
+            this.diveReactionTimer = 0;
+            // Angle-bisecting keeper positioning near goal line
+            const distFromGoalX = Math.abs(carrier.x - teamConfig.ownGoalX);
+            const proximity = Math.max(0, Math.min(1, 1 - distFromGoalX / 440));
+            const stepOut = 16 + proximity * 14;
+            targetX = teamConfig.ownGoalX + (isAttackingRight ? stepOut : -stepOut);
             const maxGkY = PITCH.GOAL_WIDTH * 0.42;
-            const trackScale = diff.id === 'easy' ? 0.45 : diff.id === 'hard' ? 0.85 : 0.65;
-            targetY = Math.max(-maxGkY, Math.min(maxGkY, ball.y * trackScale));
-            desiredSpeed = this.maxSpeed * 0.8 * diff.aiGkTrackMult;
+            const trackScale = diff.id === 'easy' ? 0.36 : diff.id === 'hard' ? 0.80 : 0.62;
+            const angleTargetY = (carrier.y / Math.max(150, distFromGoalX + 95)) * maxGkY * 1.2;
+            targetY = Math.max(-maxGkY, Math.min(maxGkY, (carrier.y * 0.45 + angleTargetY * 0.55) * trackScale));
+            desiredSpeed = this.maxSpeed * 0.82 * diff.aiGkTrackMult;
           }
         } else if (isClosestOutfieldPresser && distToOpponent < diff.aiPressRange) {
           // Primary outfield presser tracks the ball carrier and times a tackle
@@ -403,22 +457,63 @@ export class Player {
           targetY = this.startY * 0.45 + ball.y * 0.38;
           desiredSpeed = this.maxSpeed * 0.84 * diff.aiSpeedMult;
         }
-      } else if (!ball.carrier && !ball.isRestartProtected && distToBall < diff.aiPressRange && (this.role !== 'GK' || Math.abs(ball.x - teamConfig.ownGoalX) < diff.aiGkBoxThreatRange + 15)) {
-        // Loose ball or incoming shot: GK predicts line on Hard, otherwise chases!
+      } else if (!ball.carrier && !ball.isRestartProtected && (distToBall < diff.aiPressRange || (this.role === 'GK' && (ball.shotAtGoalTeam === this.team || Math.abs(ball.x - teamConfig.ownGoalX) < diff.aiGkBoxThreatRange + 140)))) {
+        // Loose ball or incoming shot: GK tracks/predicts & launches difficulty-tuned lateral dives!
         this.aiTackleDelay = 0;
-        if (this.role === 'GK' && diff.aiPredictShots && ball.shotAtGoalTeam === this.team && Math.abs(ball.vx) > 80) {
-          const lineX = teamConfig.ownGoalX + (isAttackingRight ? 32 : -32);
+        const movingTowardOwnGoal = isAttackingRight ? (ball.vx < -140) : (ball.vx > 140);
+        if (this.role === 'GK' && (ball.shotAtGoalTeam === this.team || movingTowardOwnGoal) && Math.abs(ball.vx) > 95) {
+          const lineX = teamConfig.ownGoalX + (isAttackingRight ? 18 : -18);
           const t = (lineX - ball.x) / ball.vx;
           const maxGkY = PITCH.GOAL_WIDTH * 0.44;
-          const predY = t > 0 ? ball.y + ball.vy * t : ball.y;
+          const rawPredY = t > 0 ? ball.y + ball.vy * t : ball.y;
+          const acc = diff.aiPredictShots ? (diff.aiPredictAccuracy ?? 0.62) : 0.30;
+          const predY = Math.max(-maxGkY, Math.min(maxGkY, ball.y * (1 - acc) + rawPredY * acc));
           targetX = lineX;
-          targetY = Math.max(-maxGkY, Math.min(maxGkY, predY));
-          desiredSpeed = this.maxSpeed * 1.05 * diff.aiGkTrackMult;
+          targetY = predY;
+          desiredSpeed = this.maxSpeed * 0.72 * diff.aiGkTrackMult;
+
+          // Trigger athletic lateral dive after difficulty-scaled human reaction delay
+          const offsetY = predY - this.y;
+          if (
+            t > 0.03 &&
+            t < 0.50 &&
+            Math.abs(offsetY) >= 12 &&
+            Math.abs(offsetY) <= 120 &&
+            Math.hypot(ball.vx, ball.vy) > 220 &&
+            this.diveCooldown <= 0 &&
+            !this.isStumbled
+          ) {
+            this.diveReactionTimer += dt;
+            // While reading the strike, keeper plants feet briefly instead of teleport-sprinting early
+            desiredSpeed *= 0.32;
+            const requiredDelay = diff.aiGkDiveDelay ?? 0.10;
+            if (this.diveReactionTimer >= requiredDelay) {
+              const diveDirY = Math.sign(offsetY);
+              this.isDiving = true;
+              this.diveTimer = 0.34;
+              this.diveCooldown = diff.aiGkDiveCooldown ?? 1.35;
+              this.diveReactionTimer = 0;
+              this.diveDirY = diveDirY;
+              this.diveDirX = isAttackingRight ? 0.08 : -0.08;
+              this.diveTargetY = predY;
+              const maxDiveSpeed = (diff.aiGkDiveSpeed ?? 210);
+              const neededSpeed = Math.abs(offsetY) / Math.max(0.16, Math.min(0.30, t));
+              const diveSpeed = Math.min(maxDiveSpeed, Math.max(115, neededSpeed));
+              this.vx = this.diveDirX * 50;
+              this.vy = diveDirY * diveSpeed;
+              this.facingAngle = Math.atan2(ball.y - this.y, ball.x - this.x);
+              return;
+            }
+          } else {
+            this.diveReactionTimer = 0;
+          }
         } else if (this.role === 'GK' || isClosestOutfieldPresser || distToBall < 140) {
+          this.diveReactionTimer = 0;
           targetX = ball.x;
           targetY = ball.y;
-          desiredSpeed = this.maxSpeed * 0.94 * (this.role === 'GK' ? diff.aiGkTrackMult : diff.aiSpeedMult);
+          desiredSpeed = this.maxSpeed * 0.90 * (this.role === 'GK' ? diff.aiGkTrackMult : diff.aiSpeedMult);
         } else {
+          this.diveReactionTimer = 0;
           targetX = this.startX * 0.45 + ball.x * 0.35;
           targetY = this.startY * 0.4 + ball.y * 0.45;
           desiredSpeed = this.maxSpeed * 0.82 * diff.aiSpeedMult;
@@ -426,13 +521,16 @@ export class Player {
       } else {
         // Positional shape (also used during protected restarts)
         this.aiTackleDelay = 0;
+        this.diveReactionTimer = 0;
         if (this.role === 'GK') {
-          const goalX = teamConfig.ownGoalX + (isAttackingRight ? 35 : -35);
-          targetX = goalX;
+          const distFromGoalX = Math.abs(ball.x - teamConfig.ownGoalX);
+          const proximity = Math.max(0, Math.min(1, 1 - distFromGoalX / 450));
+          const stepOut = 16 + proximity * 14;
+          targetX = teamConfig.ownGoalX + (isAttackingRight ? stepOut : -stepOut);
           const maxGkY = PITCH.GOAL_WIDTH * 0.42;
-          const trackScale = diff.id === 'easy' ? 0.45 : diff.id === 'hard' ? 0.85 : 0.65;
+          const trackScale = diff.id === 'easy' ? 0.36 : diff.id === 'hard' ? 0.80 : 0.62;
           targetY = Math.max(-maxGkY, Math.min(maxGkY, ball.y * trackScale));
-          desiredSpeed = this.maxSpeed * 0.8 * diff.aiGkTrackMult;
+          desiredSpeed = this.maxSpeed * 0.82 * diff.aiGkTrackMult;
         } else if (this.role === 'DF') {
           const defLineX = isAttackingRight ? -PITCH.WIDTH * 0.22 : PITCH.WIDTH * 0.22;
           targetX = defLineX + (ball.x * 0.28);
@@ -668,7 +766,7 @@ export class Player {
     return false;
   }
 
-  performPass(ball, targetPlayer, power = PHYSICS.PASS_POWER) {
+  performPass(ball, targetPlayer, power = PHYSICS.PASS_POWER, loftVz = 0) {
     if (this.kickCooldown > 0 || !targetPlayer || this.isStumbled || ball.hasScoredInNet) return false;
 
     const dx = ball.x - this.x;
@@ -692,8 +790,8 @@ export class Player {
         }
         ball.vx = (passDx / passDist) * power;
         ball.vy = (passDy / passDist) * power;
-        ball.vz = 0;
-        ball.curveSpin = 0; // Ground pass
+        ball.vz = Math.max(0, loftVz || 0);
+        ball.curveSpin = 0; // Pass trajectory
         ball.lastKickedBy = this;
         ball.pendingPassFrom = this;
         ball.lastPassInfo = null;
@@ -807,26 +905,35 @@ export class Player {
       ctx.restore();
     }
 
-    // 2. Selection Ring for Controlled Player (P1 Gold vs P2 Cyan)
+    // 2. Selection Ring for Controlled Player (P1 Gold vs P2 Cyan) + Directional Aim Chevron
     const ctrlSlot = this.controlledBy || (this.isControlled ? 'p1' : null);
     const ringColor = ctrlSlot === 'p2' ? '#22D3EE' : '#FACC15';
     const ptrBorder = ctrlSlot === 'p2' ? '#0E7490' : '#78350F';
     if (this.isControlled || ctrlSlot) {
       ctx.save();
       const ringPulse = Math.sin(this.idleBreathing * 2) * 2;
+      const ringRx = (this.radius + 8) * camera.zoom + ringPulse;
+      const ringRy = (this.radius + 4) * camera.zoom * 0.65 + ringPulse * 0.5;
       ctx.beginPath();
-      ctx.ellipse(
-        shadowPos.x,
-        shadowPos.y,
-        (this.radius + 8) * camera.zoom + ringPulse,
-        (this.radius + 4) * camera.zoom * 0.65 + ringPulse * 0.5,
-        0,
-        0,
-        Math.PI * 2
-      );
-      ctx.strokeStyle = ringColor;
-      ctx.lineWidth = 2.5 * camera.zoom;
+      ctx.ellipse(shadowPos.x, shadowPos.y, ringRx, ringRy, 0, 0, Math.PI * 2);
+      ctx.strokeStyle = this.isSprinting ? '#38BDF8' : ringColor;
+      ctx.lineWidth = (this.isSprinting ? 3.1 : 2.5) * camera.zoom;
       ctx.stroke();
+
+      // Subtle directional facing chevron on ground ring
+      const dirX = Math.cos(this.facingAngle);
+      const dirY = Math.sin(this.facingAngle);
+      const tipX = shadowPos.x + dirX * (ringRx + 6 * camera.zoom);
+      const tipY = shadowPos.y + dirY * (ringRy + 4 * camera.zoom);
+      const perpX = -dirY * 4.5 * camera.zoom;
+      const perpY = dirX * 3.2 * camera.zoom;
+      ctx.beginPath();
+      ctx.moveTo(tipX, tipY);
+      ctx.lineTo(tipX - dirX * 5.5 * camera.zoom + perpX, tipY - dirY * 3.8 * camera.zoom + perpY);
+      ctx.lineTo(tipX - dirX * 5.5 * camera.zoom - perpX, tipY - dirY * 3.8 * camera.zoom - perpY);
+      ctx.closePath();
+      ctx.fillStyle = this.isSprinting ? '#38BDF8' : ringColor;
+      ctx.fill();
 
       // Overhead Pointer Triangle
       const headZ = PHYSICS.PLAYER_HEIGHT + 14;
@@ -847,16 +954,78 @@ export class Player {
       ctx.restore();
     }
 
-    // 3. 2.5D Athlete Model (Body, Legs, Torso, Head)
+    // 3. 2.5D Athlete Model (Diving GK pose OR Standing/Running pose)
     const speed = Math.hypot(this.vx, this.vy);
-    const legSwing = speed > 10 ? Math.sin(this.stridePhase) * 7 * camera.zoom : 0;
     const bodyBob = speed > 10 ? Math.abs(Math.cos(this.stridePhase)) * 2 * camera.zoom : Math.sin(this.idleBreathing) * 1;
-    const stumbleWobble = this.isStumbled ? Math.sin(this.idleBreathing * 16) * 3.5 * camera.zoom : 0;
+    const headZ = 36;
+
+    if (this.isDiving && isGK) {
+      const diveSign = this.diveDirY >= 0 ? 1 : -1;
+      const diveZ = 14;
+      const centerPos = camera.worldToScreen(this.x, this.y, diveZ);
+      const reachPos = camera.worldToScreen(this.x + (this.diveDirX || 0) * 10, this.y + diveSign * 21, diveZ + 4);
+      const trailPos = camera.worldToScreen(this.x - (this.diveDirX || 0) * 8, this.y - diveSign * 17, diveZ - 4);
+
+      ctx.save();
+      // Trailing legs/boots
+      ctx.strokeStyle = teamColors.socksColor;
+      ctx.lineWidth = 4 * camera.zoom;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(centerPos.x, centerPos.y);
+      ctx.lineTo(trailPos.x, trailPos.y);
+      ctx.stroke();
+
+      ctx.fillStyle = '#0F172A';
+      ctx.beginPath();
+      ctx.arc(trailPos.x, trailPos.y, 3 * camera.zoom, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Horizontal stretched torso
+      const bodyAngle = Math.atan2(reachPos.y - trailPos.y, reachPos.x - trailPos.x);
+      ctx.fillStyle = shirtColor;
+      ctx.strokeStyle = teamColors.shirtTrim;
+      ctx.lineWidth = 1.5 * camera.zoom;
+      ctx.beginPath();
+      ctx.ellipse(centerPos.x, centerPos.y, 13 * camera.zoom, 6.5 * camera.zoom, bodyAngle, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Outstretched goalkeeper arms + white gloves
+      ctx.strokeStyle = shirtColor;
+      ctx.lineWidth = 3.2 * camera.zoom;
+      ctx.beginPath();
+      ctx.moveTo(centerPos.x, centerPos.y);
+      ctx.lineTo(reachPos.x, reachPos.y);
+      ctx.stroke();
+
+      ctx.fillStyle = '#F8FAFC';
+      ctx.strokeStyle = '#0F172A';
+      ctx.lineWidth = 1 * camera.zoom;
+      ctx.beginPath();
+      ctx.arc(reachPos.x - 2 * camera.zoom, reachPos.y - 2 * camera.zoom, 3.2 * camera.zoom, 0, Math.PI * 2);
+      ctx.arc(reachPos.x + 2 * camera.zoom, reachPos.y + 2 * camera.zoom, 3.2 * camera.zoom, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Head
+      const diveHeadPos = camera.worldToScreen(this.x, this.y + diveSign * 9, diveZ + 4);
+      ctx.fillStyle = '#FBBF24';
+      ctx.beginPath();
+      ctx.arc(diveHeadPos.x, diveHeadPos.y, 5.2 * camera.zoom, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      return;
+    }
+
+    const legSwing = speed > 10 ? Math.sin(this.stridePhase) * 7 * camera.zoom : 0;
+    const kickExtend = this.isKicking ? 9 : 0;
+    const kickFwdX = Math.cos(this.facingAngle) * kickExtend;
+    const kickFwdY = Math.sin(this.facingAngle) * kickExtend;
 
     const baseZ = 0;
     const hipZ = 16;
     const shoulderZ = 28;
-    const headZ = 36;
 
     // A. Boots / Legs
     const hipPos = camera.worldToScreen(this.x, this.y, hipZ + bodyBob);
@@ -866,9 +1035,9 @@ export class Player {
       baseZ
     );
     const rightFootPos = camera.worldToScreen(
-      this.x + Math.sin(this.facingAngle) * 5,
-      this.y - Math.cos(this.facingAngle) * 5 - legSwing,
-      baseZ
+      this.x + Math.sin(this.facingAngle) * 5 + kickFwdX,
+      this.y - Math.cos(this.facingAngle) * 5 - legSwing + kickFwdY,
+      this.isKicking ? 4 : baseZ
     );
 
     ctx.save();

@@ -40,10 +40,10 @@ export class StadiumRenderer {
   constructor() {
     this.homeShirt = '#6CABDD';
     this.homeAccent = '#38BDF8';
-    this.homeName = 'BLUE CITY';
+    this.homeName = 'HARBOR FC';
     this.awayShirt = '#DA291C';
     this.awayAccent = '#FBBF24';
-    this.awayName = 'RED UNITED';
+    this.awayName = 'IRONCLAD FC';
 
     this.time = 0;
     this.excitement = 0;
@@ -71,10 +71,10 @@ export class StadiumRenderer {
   setTeamColors(homeTeam, awayTeam) {
     const hShirt = homeTeam?.shirtColor || '#6CABDD';
     const hAccent = homeTeam?.accentColor || '#38BDF8';
-    const hName = (homeTeam?.name || 'BLUE CITY').toUpperCase();
+    const hName = (homeTeam?.name || 'HARBOR FC').toUpperCase();
     const aShirt = awayTeam?.shirtColor || '#DA291C';
     const aAccent = awayTeam?.accentColor || '#FBBF24';
-    const aName = (awayTeam?.name || 'RED UNITED').toUpperCase();
+    const aName = (awayTeam?.name || 'IRONCLAD FC').toUpperCase();
 
     const changed =
       hShirt !== this.homeShirt ||
@@ -1040,6 +1040,32 @@ export class StadiumRenderer {
           drawW,
           drawH
         );
+      }
+    }
+
+    // Subtle stadium camera flashbulb twinkles in stands on goal celebration or high danger
+    const flashIntensity = Math.max(goalBoost, Math.max(0, (exc - 0.62) * 1.6));
+    if (flashIntensity > 0.12 && list.length > 16) {
+      const reducedMotion = typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (!reducedMotion) {
+        const flashCount = Math.min(10, Math.floor(3 + flashIntensity * 7));
+        const bucket = Math.floor(t * 7.5);
+        ctx.save();
+        for (let f = 0; f < flashCount; f++) {
+          const idx = Math.floor(seededNoise(bucket * 13 + f, 71) * list.length);
+          const sp = list[idx];
+          if (!sp) continue;
+          const pt = camera.worldToScreen(sp.wx, sp.wy, sp.wz + 14);
+          if (pt.x < 0 || pt.x > vw || pt.y < 0 || pt.y > vh) continue;
+          const ageFrac = (t * 7.5) % 1;
+          const alpha = Math.max(0, (1 - ageFrac) * 0.78 * flashIntensity);
+          const rad = (5 + f % 3 * 2) * spriteScaleZoom;
+          ctx.fillStyle = `rgba(255, 252, 235, ${alpha})`;
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, rad, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
       }
     }
   }

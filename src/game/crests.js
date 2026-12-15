@@ -12,7 +12,7 @@ export function getClubCrestSvg(teamOrId, className = 'club-crest-svg') {
   let body = '';
 
   switch (id) {
-    case 'waves': // Blue City: Sky-blue & white shield with wave chevrons & gold upward arrow/crown
+    case 'waves': // Harbor FC: Sky-blue & white shield with wave chevrons & gold upward arrow/crown
       body = `
         <path d="${SHIELD_PATH}" fill="#1C2C5B" stroke="#93C5FD" stroke-width="2.2"/>
         <path d="${INNER_SHIELD_PATH}" fill="#6CABDD"/>
@@ -22,7 +22,7 @@ export function getClubCrestSvg(teamOrId, className = 'club-crest-svg') {
       `;
       break;
 
-    case 'strikers': // Red United: Crimson & black shield with gold trident arrows & twin stars
+    case 'strikers': // Ironclad FC: Crimson & black shield with gold trident arrows & twin stars
       body = `
         <path d="${SHIELD_PATH}" fill="#111827" stroke="#FBBF24" stroke-width="2.2"/>
         <path d="${INNER_SHIELD_PATH}" fill="#DA291C"/>
@@ -35,7 +35,7 @@ export function getClubCrestSvg(teamOrId, className = 'club-crest-svg') {
       `;
       break;
 
-    case 'blancos': // Madrid Blancos: Pearl-white & gold circle with royal-blue sash & crown
+    case 'blancos': // Royal Crest: Pearl-white & gold circle with royal-blue sash & crown
       body = `
         <circle cx="32" cy="34" r="23" fill="#F8FAFC" stroke="#FACC15" stroke-width="3"/>
         <path d="M15 47 L43 17 L49 23 L21 53 Z" fill="#1D4ED8"/>
@@ -44,7 +44,7 @@ export function getClubCrestSvg(teamOrId, className = 'club-crest-svg') {
       `;
       break;
 
-    case 'blau': // Barcelona Blaugrana: Garnet & blue shield with gold border & top cross
+    case 'blau': // Solara CF: Garnet & blue shield with gold border & top cross
       body = `
         <path d="${SHIELD_PATH}" fill="#FBBF24"/>
         <path d="${INNER_SHIELD_PATH}" fill="#1D4ED8"/>
@@ -59,7 +59,7 @@ export function getClubCrestSvg(teamOrId, className = 'club-crest-svg') {
       `;
       break;
 
-    case 'devils': // Milan Devils: Red & black oval shield with devil horn chevrons & gold star
+    case 'devils': // Crimson Forge: Red & black oval shield with horn chevrons & gold star
       body = `
         <ellipse cx="32" cy="34" rx="20" ry="24" fill="#18181B" stroke="#E2E8F0" stroke-width="2.4"/>
         <path d="M20 15 V53 M28 11 V57 M36 11 V57 M44 15 V53" stroke="#DC2626" stroke-width="4.5"/>
@@ -70,7 +70,7 @@ export function getClubCrestSvg(teamOrId, className = 'club-crest-svg') {
       `;
       break;
 
-    case 'titans': // Munich Titans: Crimson outer ring + Bavarian blue & white diamond grid
+    case 'titans': // Bavaria Apex: Crimson outer ring + alpine blue & white diamond grid
       body = `
         <circle cx="32" cy="32" r="25" fill="#B91C1C" stroke="#FCA5A5" stroke-width="2"/>
         <circle cx="32" cy="32" r="18.5" fill="#FFFFFF" stroke="#1E3A8A" stroke-width="1.5"/>
@@ -81,7 +81,7 @@ export function getClubCrestSvg(teamOrId, className = 'club-crest-svg') {
       `;
       break;
 
-    case 'gunners': // London Gunners: Bright red shield with golden cannon & forward arrow
+    case 'gunners': // Northbridge FC: Bright red shield with golden cannon & forward arrow
       body = `
         <path d="${SHIELD_PATH}" fill="#FFFFFF" stroke="#FBBF24" stroke-width="2.2"/>
         <path d="${INNER_SHIELD_PATH}" fill="#EF4444"/>
@@ -92,7 +92,7 @@ export function getClubCrestSvg(teamOrId, className = 'club-crest-svg') {
       `;
       break;
 
-    case 'stars': // Paris Stars: Midnight navy circle, red center pillar, white spire & gold star
+    case 'stars': // Etoile Metro: Midnight navy circle, red center pillar, white spire & gold star
       body = `
         <circle cx="32" cy="32" r="25" fill="#1E293B" stroke="#FB7185" stroke-width="2.2"/>
         <rect x="26" y="10" width="12" height="44" rx="2" fill="#F43F5E"/>
